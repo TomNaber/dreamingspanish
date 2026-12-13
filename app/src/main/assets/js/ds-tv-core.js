@@ -433,8 +433,30 @@
     if (!document.getElementById(selStyleId)) {
       const ss = document.createElement('style');
       ss.id = selStyleId;
-      ss.textContent = '.__ds-tv-selected{outline:5px solid #00d084!important;outline-offset:5px!important;box-shadow:0 0 0 9px rgba(0,208,132,.28)!important;border-radius:10px!important;scroll-margin:12px;}'
-        + '[data-testid="series-catalog-card"] .__ds-tv-selected,[data-testid="browse-filter-panel"] .__ds-tv-selected{outline-offset:-5px!important;box-shadow:none!important;}';
+      ss.textContent = `
+        .__ds-tv-selected {
+          outline: 4px solid #5145cd !important;
+          outline-offset: 2px !important;
+          box-shadow: 0 0 0 2px white, 0 5px 14px #23185738 !important;
+          border-radius: 9px !important;
+          scroll-margin: 12px;
+        }
+        /* Keep the ring inside clipped rows and tightly packed menus. */
+        :is(.ds-sidebar-area, [data-testid="sidebar"], [data-testid="series-catalog-card"],
+            [data-testid="browse-filter-panel"], .ds-tv-player-quality-menu) .__ds-tv-selected {
+          outline-offset: -5px !important;
+          box-shadow: none !important;
+        }
+        :is(.ds-sidebar-area, [data-testid="sidebar"]) .__ds-tv-selected {
+          background-color: #efedff !important;
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          :is(${window.__dsTvBrowseCards.selector}).__ds-tv-selected {
+            scale: 1.03 !important;
+            transition: scale 130ms ease-out !important;
+          }
+        }
+      `;
       document.head.appendChild(ss);
     }
     // Layout snapshots live for one key action only; scrolling starts a new snapshot.

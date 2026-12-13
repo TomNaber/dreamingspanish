@@ -39,7 +39,7 @@ not grant rights to Dreaming Spanish's content, branding, or service.
 
 ## Remote Control
 
-In selection mode a green outline marks the current item. The pointer appears only in mouse mode.
+In selection mode an indigo ring marks the current item. Video cards enlarge slightly when motion is enabled. The pointer appears only in mouse mode.
 
 - `DPAD left/right/up/down`: move the current selection.
 - `OK` / `Enter`: activate the selected item.
