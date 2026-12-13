@@ -16,6 +16,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -148,6 +149,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
         cursorView = new CursorView(this);
+        cursorView.setVisibility(View.INVISIBLE);
         cursorView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         root.addView(cursorView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -208,12 +210,27 @@ public class MainActivity extends Activity {
         cancelAutoFullscreen();
         if (fullScreenView != null) {
             exitFullScreenVideo();
+        } else if (webView != null && canReturnToBrowse()) {
+            webView.goBack();
         } else if (webView != null && !isStartPage(webView.getUrl())) {
             pageGeneration++;
             webView.loadUrl(START_URL);
         } else {
             finish();
         }
+    }
+
+    // Only follow history for a video opened from this app's browse page.
+    // Other pages retain the TV shortcut back to the start screen.
+    private boolean canReturnToBrowse() {
+        String current = webView.getUrl();
+        if (current == null || !"/spanish/watch".equals(Uri.parse(current).getPath())) return false;
+        WebBackForwardList history = webView.copyBackForwardList();
+        int index = history.getCurrentIndex();
+        if (index < 1) return false;
+        Uri previous = Uri.parse(history.getItemAtIndex(index - 1).getUrl());
+        return "https".equals(previous.getScheme()) && "app.dreaming.com".equals(previous.getAuthority())
+                && "/spanish/browse".equals(previous.getPath());
     }
 
     private boolean isStartPage(String url) {
@@ -436,7 +453,11 @@ public class MainActivity extends Activity {
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
-                if (url != null && !url.equals(currentPage)) pageChanged(url);
+                if (url != null && !url.equals(currentPage)) {
+                    pageChanged(url);
+                    // Client-side routes invalidate the click callback without reloading the WebView.
+                    postPageAction(MainActivity.this::syncSelection, 450);
+                }
             }
 
             @Override
@@ -586,7 +607,7 @@ public class MainActivity extends Activity {
             autoFullscreenRequest.start(targetUrl);
             scheduleAutoFullscreenAttempt(0);
         }
-        postPageAction(this::selectOpenPopupIfPresent, 180);
+        postPageAction(this::syncSelection, 180);
     }
 
     private void enterTvFullscreenMode() {
@@ -687,12 +708,10 @@ public class MainActivity extends Activity {
         }, delayMs);
     }
 
-    private void selectOpenPopupIfPresent() {
-        evaluatePageScript(tvWebScripts.hasOpenPopupCall(), value -> {
-            if ("true".equals(value)) {
-                navigateToElement("nearest");
-            }
-        });
+    private void syncSelection() {
+        if (!mouseMode && !settingsOverlay.isOpen() && fullScreenView == null) {
+            evaluatePageScript(tvWebScripts.syncSelectionCall(), this::moveCursorToPagePoint);
+        }
     }
 
     private void closeOpenPopup() {
@@ -757,7 +776,7 @@ public class MainActivity extends Activity {
     }
 
     private void showCursorTemporarily() {
-        if (cursorView == null || fullScreenView != null || settingsOverlay.isOpen()) {
+        if (!mouseMode || cursorView == null || fullScreenView != null || settingsOverlay.isOpen()) {
             return;
         }
         cursorView.setVisibility(View.VISIBLE);

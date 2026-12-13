@@ -39,15 +39,19 @@ not grant rights to Dreaming Spanish's content, branding, or service.
 
 ## Remote Control
 
-Default navigation mode is selection-based:
+In selection mode a green outline marks the current item. The pointer appears only in mouse mode.
 
 - `DPAD left/right/up/down`: move the current selection.
 - `OK` / `Enter`: activate the selected item.
-- `Back`: close an open menu or player controls, exit fullscreen, or return to the start page. On the start page, close the app.
-- In the Android TV emulator, press `Backspace` (⌫) to dismiss a browse dropdown.
+- `Back`: close an open menu or player controls, exit fullscreen, or return to the start page. Leaving a video opened directly from Browse restores the previous browse filters. On the start page, Back closes the app.
+- In the Android TV emulator, press `Backspace` (⌫) to dismiss menus and dialogs outside text fields.
 - Long press `Back`: open the app settings menu.
 - `Channel up/down`, `Page up/down`, or media seek keys: scroll the page.
 - Media play/pause keys: toggle video playback when supported by the current player.
+
+In the login dialog, press Down to reach Continue with Google. Press OK on Email to open the keyboard. Back hides the keyboard first. In the emulator, Backspace deletes text and hides the keyboard when the field is empty.
+
+On Profile, Series, Library, Progress and Premium, press Right from the sidebar or Down from the header to enter the page. Use the arrow keys to navigate its controls and scroll through long lists.
 
 On browse pages, the app prefers selecting video cards and avoids most surrounding buttons. On watch pages, the selectable player controls are limited to play/pause, quality, and fullscreen where possible.
 

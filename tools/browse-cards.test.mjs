@@ -77,3 +77,15 @@ for (const legacy of [false, true]) {
     assert.deepEqual(f.clicks, [5]);
   });
 }
+
+test('returning to the same filtered page restores the opened card only once', () => {
+  const { window, cards } = fixture();
+  window.location = { pathname: '/spanish/browse', href: 'https://app.dreaming.com/spanish/browse?level=intermediate' };
+  window.__dsTvSelected = cards[6];
+  window.__dsTvSelectedElementAction('click');
+  window.__dsTvSelected = null;
+  window.__dsTvSpatialNavigate('first');
+  assert.equal(window.__dsTvSelected, cards[6]);
+  window.__dsTvSpatialNavigate('first');
+  assert.equal(window.__dsTvSelected, cards[0]);
+});

@@ -60,8 +60,8 @@ class TvWebScripts {
         return "window.__dsTvSpatialNavigate('" + direction + "');";
     }
 
-    String hasOpenPopupCall() {
-        return "window.__dsTvHasOpenPopup();";
+    String syncSelectionCall() {
+        return "window.__dsTvSyncSelection();";
     }
 
     String closeOpenPopupCall() {

@@ -227,6 +227,7 @@
   window.__dsTvSelectedElementAction = function (action) {
     const selected = window.__dsTvSelected;
     const pointerEl = document.elementFromPoint(window.__dsTvPointerX || window.innerWidth / 2, window.__dsTvPointerY || window.innerHeight / 2);
+    if (selected?.isConnected === false) return window.__dsTvSpatialNavigate('first');
     const base = selected || pointerEl;
     return window.__dsTvElementAction(base, action);
   };
@@ -243,9 +244,27 @@
     },
   };
 
+  window.__dsTvPopupSelector = '[data-testid="search-panel"],.dropdown-menu.show,.ds-form-dropdown__menu.show,[role="listbox"],[role="menu"],[role="dialog"],.ds-select-menu,.ds-popover,[class*="popover"],.ds-video-settings-menu,.ds-tv-player-quality-menu.show';
+  window.__dsTvOpenPopup = function (visible = window.__dsTvPopupVisible) {
+    // The site appends a menu opened from a dialog after that dialog. Keep
+    // the outer wrapper for each panel so its trigger can still be resolved.
+    let panel = null;
+    for (const el of document.querySelectorAll(window.__dsTvPopupSelector)) {
+      if (panel?.contains(el) || el.closest('.ds-sidebar-area') || el.classList.contains('ds-browse-menu')) continue;
+      if (visible(el)) panel = el;
+    }
+    return panel;
+  };
+  window.__dsTvPopupVisible = function (el) {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight &&
+      r.right > 0 && r.left < innerWidth && s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0';
+  };
+
   window.__dsTvElementAction = function (base, action) {
     if (!base) return '';
-    const isPopupItem = base.closest && base.closest('.dropdown-menu.show,.ds-form-dropdown__menu.show,[role="listbox"],[role="menu"],[role="dialog"],.ds-select-menu,.ds-popover,[class*="popover"],.ds-tv-player-quality-menu.show');
+    const isPopupItem = base.closest && base.closest(window.__dsTvPopupSelector);
     const commentsCard = base.closest && base.closest('.ds-video-section__card-comments');
     const card = base.closest && base.closest(window.__dsTvBrowseCards.selector);
     const cardLink = window.__dsTvBrowseCards.link(card);
@@ -256,9 +275,17 @@
     const playerValue = target.dataset && target.dataset.dsTvPlayerValue;
     const label = ((target.getAttribute && target.getAttribute('aria-label')) || target.title || target.innerText || target.textContent || '').trim();
     const fullscreenButton = playerAction === 'fullscreen' || !!(target.closest && target.closest('.shaka-fullscreen-button')) || /\b(full screen|fullscreen)\b/i.test(label);
-    const playPauseButton = playerAction === 'play-pause' || playerAction === 'play' || playerAction === 'pause' || !!(target.closest && target.closest('.shaka-play-button')) || /\b(play|pause)\b/i.test(label);
+    const playPauseButton = !target.href && (playerAction === 'play-pause' || playerAction === 'play' || playerAction === 'pause' || !!(target.closest && target.closest('.shaka-play-button')) || /\b(play|pause)\b/i.test(label));
     target.focus && target.focus({ preventScroll: true });
     if (action === 'click') {
+      if (videoCard && window.location?.pathname === '/spanish/browse') {
+        window.__dsTvReturnCard = { page: window.location.href, href: target.href };
+      }
+      if (!isPopupItem) window.__dsTvDialogOpener = target;
+      if (isPopupItem && target.getAttribute?.('aria-label') === 'Close modal') {
+        window.__dsTvCloseOpenPopup();
+        return '';
+      }
       if (fullscreenButton) {
         // handled natively by MainActivity via the FULLSCREEN| marker in the return value
       } else if (playerAction) {
@@ -280,28 +307,47 @@
   };
 
   window.__dsTvHasOpenPopup = function () {
-    const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 30 && r.height > 30 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0'; };
-    return [...document.querySelectorAll('.dropdown-menu.show,.ds-form-dropdown__menu.show,[role="listbox"],[role="menu"],[role="dialog"],.ds-select-menu,.ds-popover,[class*="popover"],.ds-video-settings-menu,.ds-tv-player-quality-menu.show')].some((el) => visible(el) && !el.closest('.ds-sidebar-area') && !el.classList.contains('ds-browse-menu'));
+    return !!window.__dsTvOpenPopup();
+  };
+
+  // Recheck after a client-side navigation or a dialog's opening animation.
+  // Never move a selection the viewer has already made on the new screen.
+  window.__dsTvSyncSelection = function () {
+    const current = window.__dsTvSelected;
+    const popup = window.__dsTvOpenPopup();
+    if (popup) {
+      if (!current || !popup.contains(current)) return window.__dsTvSpatialNavigate('nearest');
+    } else if (!current?.isConnected && !window.__dsTvPendingElement && !document.querySelector('.ds-watch-page')) {
+      return window.__dsTvSpatialNavigate('first');
+    }
+    return '';
   };
 
   window.__dsTvCloseOpenPopup = function () {
-    const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 30 && r.height > 30 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0'; };
-    const popup = [...document.querySelectorAll('.dropdown-menu.show,.ds-form-dropdown__menu.show,[role="listbox"],[role="menu"],[role="dialog"],.ds-select-menu,.ds-popover,[class*="popover"],.ds-video-settings-menu,.ds-tv-player-quality-menu.show')].find((el) => visible(el) && !el.closest('.ds-sidebar-area') && !el.classList.contains('ds-browse-menu'));
-    if (!popup) return false;
+    const popup = window.__dsTvOpenPopup();
+    if (!popup) {
+      // An empty language list can own focus without having a visible box.
+      const list = document.activeElement;
+      if (!list?.matches?.('[role="listbox"][data-empty="true"]')) return false;
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      return true;
+    }
+    const restore = (target) => {
+      document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected'));
+      window.__dsTvSelected = target && document.contains(target) ? target : null;
+      if (!window.__dsTvSelected) return;
+      target.classList.add('__ds-tv-selected');
+      target.focus({ preventScroll: true });
+      const r = target.getBoundingClientRect();
+      window.__dsTvPreferredX = window.__dsTvPointerX = r.left + r.width / 2;
+      window.__dsTvPreferredY = window.__dsTvPointerY = r.top + r.height / 2;
+    };
     if (popup.classList.contains('ds-tv-player-quality-menu')) {
       popup.classList.remove('show');
-      const host = popup.closest('.embed-responsive');
-      const toggle = host?.querySelector('[data-ds-tv-player-action="quality"]');
+      const toggle = popup.closest('.embed-responsive')?.querySelector('[data-ds-tv-player-action="quality"]');
       document.querySelectorAll('.ds-tv-player-controls.__ds-tv-selection-active').forEach((el) => el.classList.remove('__ds-tv-selection-active'));
-      document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected'));
-      window.__dsTvSelected = toggle || null;
-      if (toggle) {
-        toggle.classList.add('__ds-tv-selected');
-        toggle.closest('.ds-tv-player-controls')?.classList.add('__ds-tv-selection-active');
-        const r = toggle.getBoundingClientRect();
-        window.__dsTvPointerX = r.left + r.width / 2;
-        window.__dsTvPointerY = r.top + r.height / 2;
-      }
+      restore(toggle);
+      toggle?.closest('.ds-tv-player-controls')?.classList.add('__ds-tv-selection-active');
       return true;
     }
     // Filter panels are rendered under body, outside the toolbar that opened them.
@@ -313,19 +359,33 @@
         return button.getAttribute('aria-haspopup') === 'listbox' &&
           (popup.matches('[role="listbox"]') || popup.querySelector('[role="listbox"]'));
       });
-    const toggle = filterToggle || popup.closest('.dropdown,.ds-form-dropdown')?.querySelector('button,.dropdown-toggle,[role="button"]') || popup.closest('.ds-shaka-player,.ds-youtube-player')?.querySelector('[data-ds-tv-player-action="quality"]') || popup.closest('.ds-shaka-player')?.querySelector('.shaka-video-settings-button');
-    document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected'));
-    window.__dsTvSelected = toggle || null;
+    const toggle = filterToggle ||
+      popup.closest('.dropdown,.ds-form-dropdown')?.querySelector('button,.dropdown-toggle,[role="button"]') ||
+      popup.closest('.ds-shaka-player,.ds-youtube-player')?.querySelector('[data-ds-tv-player-action="quality"]') ||
+      popup.closest('.ds-shaka-player')?.querySelector('.shaka-video-settings-button');
     if (toggle) {
       toggle.click();
-      toggle.classList.add('__ds-tv-selected');
-      toggle.focus({ preventScroll: true });
-      const r = toggle.getBoundingClientRect();
-      window.__dsTvPreferredX = window.__dsTvPointerX = r.left + r.width / 2;
-      window.__dsTvPreferredY = window.__dsTvPointerY = r.top + r.height / 2;
-    } else {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      restore(toggle);
+      return true;
     }
+
+    // Some dialogs have a close button, while the settings login gate offers Home.
+    const close = popup.querySelector('[aria-label="Close modal"],[aria-label="Close"]');
+    const home = !close && popup.matches('[role="dialog"]') &&
+      [...popup.querySelectorAll('a,button')].find((el) => el.textContent.trim() === 'Home');
+    if (close || home) {
+      (close || home).click();
+      restore(close ? window.__dsTvDialogOpener : null);
+      window.__dsTvDialogOpener = null;
+      return true;
+    }
+
+    // React Aria handles Escape inside the focused overlay, not on document.
+    const active = document.activeElement;
+    const source = active && popup.contains(active) ? active : popup;
+    const opener = document.querySelector('[aria-haspopup][aria-expanded="true"]') || window.__dsTvDialogOpener;
+    source.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    restore(opener);
     return true;
   };
 
@@ -342,12 +402,19 @@
   if (!window.__dsTvFilterKeyHandler) {
     window.__dsTvFilterKeyHandler = (event) => {
       if (event.key !== 'Backspace' || event.repeat || event.isComposing) return;
-      if (event.target.isContentEditable || event.target.closest('input,textarea,select')) return;
-      if (!document.querySelector('.ds-browse-toolbar [aria-expanded="true"]')) return;
-      if (window.__dsTvCloseOpenPopup()) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      const field = event.target.closest('input,textarea,select');
+      if (event.target.isContentEditable) return;
+      if (field) {
+        // Leave ordinary deletion alone. On an empty field exit editing
+        // without dismissing the dialog or losing the selected field.
+        if (field.value !== '' || field.tagName !== 'INPUT') return;
+        const dialog = field.closest('[role="dialog"]');
+        if (!dialog) return;
+        dialog.focus({ preventScroll: true });
+        if (document.activeElement === field) field.blur();
+      } else if (!window.__dsTvCloseOpenPopup()) return;
+      event.preventDefault();
+      event.stopPropagation();
     };
     document.addEventListener('keydown', window.__dsTvFilterKeyHandler, true);
   }
@@ -363,7 +430,13 @@
       return '';
     }
     const selStyleId = 'ds-tv-selection-style';
-    if (!document.getElementById(selStyleId)) { const ss = document.createElement('style'); ss.id = selStyleId; ss.textContent = '.__ds-tv-selected{outline:5px solid #00d084!important;outline-offset:5px!important;box-shadow:0 0 0 9px rgba(0,208,132,.28)!important;border-radius:10px!important;}'; document.head.appendChild(ss); }
+    if (!document.getElementById(selStyleId)) {
+      const ss = document.createElement('style');
+      ss.id = selStyleId;
+      ss.textContent = '.__ds-tv-selected{outline:5px solid #00d084!important;outline-offset:5px!important;box-shadow:0 0 0 9px rgba(0,208,132,.28)!important;border-radius:10px!important;scroll-margin:12px;}'
+        + '[data-testid="series-catalog-card"] .__ds-tv-selected,[data-testid="browse-filter-panel"] .__ds-tv-selected{outline-offset:-5px!important;box-shadow:none!important;}';
+      document.head.appendChild(ss);
+    }
     // Layout snapshots live for one key action only; scrolling starts a new snapshot.
     const rectangles = new Map();
     const styles = new Map();
@@ -375,7 +448,18 @@
       if (!styles.has(el)) styles.set(el, getComputedStyle(el));
       return styles.get(el);
     };
-    const isVisible = (el) => { const r = rect(el); const cs = computedStyle(el); return r.width > 24 && r.height > 24 && r.bottom > 8 && r.right > 8 && r.top < innerHeight - 8 && r.left < innerWidth - 8 && cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0'; };
+    // Keep off-screen controls in scrollable lists. The old viewport cutoff
+    // left the D-pad stranded at the last item inside the screen rectangle.
+    const rendered = (el) => {
+      const r = rect(el);
+      const cs = computedStyle(el);
+      return r.width >= 10 && r.height >= 10 && !el.disabled &&
+        cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0';
+    };
+    const isVisible = (el) => {
+      const r = rect(el);
+      return rendered(el) && r.bottom > 8 && r.right > 8 && r.top < innerHeight - 8 && r.left < innerWidth - 8;
+    };
     const fullyVisible = (el) => { const r = rect(el); return r.top >= 155 && r.bottom <= innerHeight - 12 && r.left >= 0 && r.right <= innerWidth; };
     const center = (el) => { const r = rect(el); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; };
     const clickable = (el) => { const videoLink = window.__dsTvBrowseCards.link(el); if (videoLink) return videoLink; if (el.matches && el.matches(interactive)) return el; const inner = el.querySelector && el.querySelector(interactive); if (inner) return inner; return el.closest && el.closest(interactive) || el; };
@@ -399,17 +483,40 @@
     const login = topbarItems.find((el) => /^log in$/i.test((el.textContent || '').trim()));
     const toolbarItems = [...browseToolbarItems, ...topbarItems];
     const menuItems = [...new Set([...menuRoot.querySelectorAll('a[href],button,[role="button"],[tabindex]:not([tabindex="-1"])')].map(clickable))].filter(isVisible).sort((a, b) => rect(a).top - rect(b).top);
-    const popupRoots = [...document.querySelectorAll('.dropdown-menu.show,.ds-form-dropdown__menu.show,[role="listbox"],[role="menu"],[role="dialog"],.ds-select-menu,.ds-popover,[class*="popover"],.ds-video-settings-menu,.ds-tv-player-quality-menu.show')].filter((el) => isVisible(el) && !el.closest('.ds-sidebar-area') && !el.classList.contains('ds-browse-menu'));
-    const popupRoot = popupRoots.sort((a, b) => rect(b).width * rect(b).height - rect(a).width * rect(a).height)[0];
-    const popupItems = popupRoot ? [...new Set([...popupRoot.querySelectorAll('[data-ds-tv-player-action],.dropdown-item,.ds-form-dropdown__item,.ds-video-settings-menu__option,button,a[role="button"],[role="button"],[role="option"],[role="menuitem"],a[href],label,input:not([type="hidden"]),textarea,select,[tabindex]:not([tabindex="-1"])')].map((el) => el.classList && el.classList.contains('dropdown-item') ? el : clickable(el)))].filter(isVisible).sort((a, b) => { const ar = rect(a); const br = rect(b); return ar.top - br.top || ar.left - br.left; }) : [];
+    const popupRoot = window.__dsTvOpenPopup(isVisible);
+    const popupSelector = '[data-ds-tv-player-action],.dropdown-item,.ds-form-dropdown__item,.ds-video-settings-menu__option,button,[role="button"],[role="option"],[role="menuitem"],a[href],input:not([type="hidden"]),textarea,select,[tabindex]:not([tabindex="-1"])';
+    const popupTarget = (el) => {
+      // The starting level cards use visually hidden radio inputs inside labels.
+      if (el.tagName === 'INPUT' && (el.type === 'radio' || el.type === 'checkbox')) {
+        return el.closest('label') || el;
+      }
+      return el.classList.contains('dropdown-item') ? el : clickable(el);
+    };
+    const popupItems = popupRoot ? [...new Set([...popupRoot.querySelectorAll(popupSelector)].map(popupTarget))]
+      .filter((el) => rendered(el) && !el.closest('[aria-hidden="true"],[aria-disabled="true"]') &&
+        !el.matches('[role="listbox"],[role="menu"],[aria-label="Dismiss"]'))
+      .sort((a, b) => rect(a).top - rect(b).top || rect(a).left - rect(b).left) : [];
+
+    // Profile, Series, Library, Progress and Premium have ordinary controls
+    // in main. Only the active slide of a carousel should participate.
+    const main = !popupRoot && !toolbarRoot && !watchRoot && !allVideos.length &&
+      document.querySelector('main,[role="main"]');
+    const pageItems = main ? [...main.querySelectorAll('a[href],button,input:not([type="hidden"]),textarea,select,[role="button"],[role="switch"],[role="tab"],[role="checkbox"]')]
+      .filter((el) => !el.closest('[aria-hidden="true"],[inert],.slick-slide:not(.slick-active),[aria-disabled="true"]') &&
+        !toolbarItems.includes(el) && !menuItems.includes(el) && rendered(el))
+      .sort((a, b) => rect(a).top - rect(b).top || rect(a).left - rect(b).left) : [];
+    const pageStart = pageItems.find(isVisible) || pageItems[0];
     const watchMenuItem = menuItems.find((el) => el.matches && el.matches('.ds-sidebar__links-link--watch')) || menuItems.find((el) => /\bwatch\b/i.test((el.textContent || '').trim())) || menuItems[0];
     const menuStartItem = watchMenuItem || menuItems[0];
     let current = window.__dsTvSelected;
-    let currentIsPopup = !!(current && popupItems.includes(current));
-    let currentIsMenu = !!(current && menuItems.includes(current));
-    let currentIsToolbar = !!(current && toolbarItems.includes(current));
-    let currentIsVideo = !!(current && videoItems.includes(current));
-    let currentIsWatch = !!(current && watchItems.includes(current));
+    if (!current || !document.contains(current) || !rendered(current)) {
+      current = active && active !== document.body && isVisible(active) ? active : null;
+    }
+    const currentIsPopup = !!(current && popupItems.includes(current));
+    const currentIsMenu = !!(current && menuItems.includes(current));
+    const currentIsToolbar = !!(current && toolbarItems.includes(current));
+    const currentIsVideo = !!(current && videoItems.includes(current));
+    const currentIsWatch = !!(current && watchItems.includes(current));
     let items = popupItems.length ? popupItems : (currentIsMenu && direction !== 'right' ? menuItems : (watchItems.length && !videoItems.length ? watchItems : (currentIsToolbar ? toolbarItems : videoItems)));
     if (direction === 'left' && currentIsVideo && !popupItems.length) {
       const c = center(current); const leftVideos = videoItems.filter((el) => center(el).x < c.x - 10);
@@ -417,10 +524,9 @@
     }
     if (direction === 'left' && currentIsWatch && menuStartItem && !popupItems.length) { items = [menuStartItem]; }
     if (direction === 'right' && currentIsMenu && !popupItems.length) { items = watchItems.length && !videoItems.length ? watchItems : videoItems; }
-    if (!items.length) { items = [...videoItems, ...toolbarItems, ...menuItems]; }
+    if (!items.length) { items = [...videoItems, ...pageItems, ...toolbarItems, ...menuItems]; }
     if (!items.length && watchItems.length) { items = watchItems; }
     if (!items.length) return '';
-    if (!current || !document.contains(current) || !isVisible(current)) { current = document.activeElement && isVisible(document.activeElement) ? document.activeElement : null; }
     let origin = current ? center(current) : { x: window.__dsTvPreferredX || innerWidth / 2, y: window.__dsTvPreferredY || innerHeight / 2 };
     let next = null;
     const videoCenters = videoItems.map((el) => ({ el, c: center(el), r: rect(el) }));
@@ -428,11 +534,25 @@
     const toolbarCenters = toolbarItems.map((el) => ({ el, c: center(el), r: rect(el) }));
     const popupCenters = popupItems.map((el) => ({ el, c: center(el), r: rect(el) }));
     const selectNearest = (pool, x, y) => pool.map((item) => ({ item, score: Math.abs(item.c.x - x) * 2 + Math.abs(item.c.y - y) })).sort((a, b) => a.score - b.score)[0]?.item?.el;
-    if (direction === 'first') { next = videoItems[0] || watchItems[0] || items[0]; }
+    const returnCard = window.__dsTvReturnCard;
+    if (direction === 'first' && !popupRoot && returnCard && returnCard.page === window.location.href) {
+      next = allVideos.find((card) => window.__dsTvBrowseCards.link(card).href === returnCard.href);
+      window.__dsTvReturnCard = null;
+      if (next && !fullyVisible(next)) {
+        next.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        rectangles.delete(next);
+      }
+    }
+    if (direction === 'first') { next = next || popupItems[0] || videoItems[0] || watchItems[0] || pageStart || items[0]; }
     else if (direction === 'nearest' && window.__dsTvPendingElement && document.contains(window.__dsTvPendingElement) && isVisible(window.__dsTvPendingElement)) { next = window.__dsTvPendingElement; window.__dsTvPendingElement = null; }
     else if (popupItems.length) {
       const popupToggle = popupRoot.closest('.embed-responsive')?.querySelector('[data-ds-tv-player-action="quality"]') || popupRoot.closest('.dropdown,.ds-form-dropdown')?.querySelector('button,.dropdown-toggle,[role="button"]');
       if (direction === 'left' && popupRoot.classList.contains('ds-tv-player-quality-menu') && currentIsPopup) { next = popupToggle || current; }
+      // A menu may open above the trigger. Starting at the nearest item
+      // would land on the last action (for example, Mark as watched).
+      else if (!currentIsPopup && direction === 'nearest' && !popupRoot.classList.contains('ds-tv-player-quality-menu')) {
+        next = popupItems.includes(active) ? active : popupItems[0];
+      }
       else if (direction === 'nearest' || !currentIsPopup) { next = selectNearest(popupCenters, window.__dsTvPointerX || origin.x, window.__dsTvPointerY || origin.y) || popupItems[0]; }
       else if (direction === 'up' || direction === 'down') { const index = Math.max(0, popupItems.indexOf(current)); const nextIndex = Math.max(0, Math.min(popupItems.length - 1, index + (direction === 'down' ? 1 : -1))); next = popupItems[nextIndex]; }
       else { const candidates = popupCenters.filter((item) => item.el !== current).filter((item) => direction === 'left' ? item.c.x < origin.x - 10 : item.c.x > origin.x + 10); next = selectNearest(candidates, origin.x, origin.y) || current; }
@@ -440,7 +560,7 @@
     else if (currentIsMenu) {
       // The brand link sits above Watch in the sidebar, level with the account row.
       if (direction === 'right' && current === menuItems[0] && current !== watchMenuItem && topbarItems.length) { next = login || topbarItems[0]; }
-      else if (direction === 'right') { next = watchItems.length && !videoItems.length ? watchItems[0] : videoItems[0]; }
+      else if (direction === 'right') { next = watchItems[0] || videoItems[0] || pageStart || browseToolbarItems[0]; }
       else if (direction === 'up' || direction === 'down') { const index = Math.max(0, menuItems.indexOf(current)); const nextIndex = Math.max(0, Math.min(menuItems.length - 1, index + (direction === 'down' ? 1 : -1))); next = menuItems[nextIndex]; }
       else { next = current; }
     }
@@ -451,15 +571,41 @@
       else { const candidates = watchCenters.filter((item) => item.el !== current).filter((item) => { const dx = item.c.x - origin.x; return direction === 'left' ? dx < -10 : dx > 10; }); next = selectNearest(candidates, origin.x, origin.y) || current; }
       if (next && !fullyVisible(next) && !watchItems.includes(next)) { window.__dsTvPendingElement = next; const p = center(next); window.__dsTvPreferredX = p.x; window.__dsTvPreferredY = p.y; window.__dsTvSelected = null; document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected')); next.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' }); return 'SCROLLED'; }
     }
+    else if (pageItems.length && !currentIsToolbar) {
+      if (!pageItems.includes(current) || direction === 'nearest') {
+        next = pageStart;
+      } else {
+        const horizontal = direction === 'left' || direction === 'right';
+        const sign = direction === 'left' || direction === 'up' ? -1 : 1;
+        let best = Infinity;
+        for (const el of pageItems) {
+          const point = center(el);
+          const dx = point.x - origin.x;
+          const dy = point.y - origin.y;
+          const distance = sign * (horizontal ? dx : dy);
+          if (distance <= 8) continue;
+          // Left/right stay on the current row. Up/down prefer the nearest
+          // row, even when its only control is at the far end of the screen.
+          if (horizontal && Math.abs(dy) > 42) continue;
+          if (!horizontal && (point.x < 0 || point.x > innerWidth)) continue;
+          const score = distance + (horizontal ? Math.abs(dy) * 2 : Math.abs(dx) * 0.25);
+          if (score < best) { best = score; next = el; }
+        }
+        if (!next && direction === 'left') next = menuItems.find((el) => el.getAttribute?.('aria-current') === 'page') || menuStartItem;
+        if (!next && direction === 'up') next = login || topbarItems[0];
+      }
+    }
     else if (direction === 'nearest') { next = selectNearest(videoCenters.length ? videoCenters : items.map((el) => ({ el, c: center(el) })), window.__dsTvPreferredX || origin.x, window.__dsTvPreferredY || origin.y); }
     else if (currentIsToolbar && (direction === 'left' || direction === 'right')) {
-      const row = topbarItems.includes(current) ? topbarItems : browseToolbarItems;
+      const row = topbarItems.includes(current) ? topbarItems :
+        browseToolbarItems.filter((el) => Math.abs(center(el).y - origin.y) < 20);
       const index = row.indexOf(current);
-      next = row[index + (direction === 'left' ? -1 : 1)] || current;
+      next = row[index + (direction === 'left' ? -1 : 1)] ||
+        (direction === 'left' && topbarItems.includes(current) && menuItems[0]) || current;
     }
     else if (direction === 'down' && currentIsToolbar && topbarItems.includes(current) && browseToolbarItems.length) { next = selectNearest(browseToolbarItems.map((el) => ({ el, c: center(el) })), origin.x, rect(browseToolbarItems[0]).top); }
     else if (direction === 'up' && currentIsToolbar && !topbarItems.includes(current) && topbarItems.length) { next = login || selectNearest(topbarItems.map((el) => ({ el, c: center(el) })), origin.x, 0); }
-    else if (direction === 'down' && currentIsToolbar) { next = selectNearest(videoCenters, window.__dsTvPreferredX || origin.x, innerHeight / 2); }
+    else if (direction === 'down' && currentIsToolbar) { next = pageStart || selectNearest(videoCenters, window.__dsTvPreferredX || origin.x, innerHeight / 2); }
     else if ((direction === 'up' || direction === 'down') && currentIsVideo) {
       const sign = direction === 'down' ? 1 : -1;
       const rows = [...new Set(videoCenters.map((item) => Math.round(item.r.top)))].sort((a, b) => a - b);
@@ -483,9 +629,25 @@
     document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected'));
     window.__dsTvSelected = next; next.classList.add('__ds-tv-selected');
     next.closest && next.closest('.ds-tv-player-controls')?.classList.add('__ds-tv-selection-active');
+    if (popupItems.includes(next) || pageItems.includes(next)) {
+      const behindHeader = pageItems.includes(next) && rect(next).top < (topbarRoot ? rect(topbarRoot).bottom : 0);
+      // A mandatory snap point can leave the last poster half outside its rail.
+      const poster = next.closest('[data-testid="series-catalog-card"]');
+      next.scrollIntoView?.({ block: behindHeader ? 'center' : 'nearest', inline: poster ? 'center' : 'nearest', behavior: 'instant' });
+      rectangles.delete(next);
+    }
     const p = center(next); window.__dsTvPointerX = p.x; window.__dsTvPointerY = p.y;
     window.__dsTvPreferredX = p.x; window.__dsTvPreferredY = p.y;
-    next.focus && next.focus({ preventScroll: true });
+    // Card wrappers are divs. Move real focus too so the previous button
+    // doesn't retain a second focus ring when entering the video grid.
+    if (allVideos.includes(next) && next.tabIndex < 0) next.tabIndex = -1;
+    // D-pad selection must not start editing. OK focuses the field in
+    // __dsTvElementAction, so other sign-in options stay reachable.
+    if (popupRoot && (next.tagName === 'INPUT' || next.tagName === 'TEXTAREA')) {
+      popupRoot.focus?.({ preventScroll: true });
+    } else {
+      next.focus?.({ preventScroll: true });
+    }
     if (window.__dsTvRevealPlayerControls && (next.closest && next.closest('.ds-shaka-player,.ds-video-section__embed,.embed-responsive') || watchItems.includes(next))) { window.__dsTvRevealPlayerControls(next); }
     return Math.round(p.x) + ',' + Math.round(p.y) + ',' + innerWidth + ',' + innerHeight;
   };
