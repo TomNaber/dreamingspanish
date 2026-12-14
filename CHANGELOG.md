@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.0.6
+
+### Improved
+
+- Report the Chrome version of the installed Android System WebView instead of a fixed, outdated Chrome 120 user agent.
+
+## v1.0.5
+
+### Fixed
+
+- Start videos directly in the website's own player when available, instead of a YouTube embed that could stall for up to 20 seconds or fail during playback and restart the video from the beginning.
+
+## v1.0.4
+
+### Fixed
+
+- Fix a blank white screen on startup after the website started enforcing a Content Security Policy that blocked the app's injected scripts.
+
 ## v1.0.3
 
 ### Fixed

@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     private boolean mouseMode;
     private boolean autoplayEnabled = true;
     private boolean autoFullscreenEnabled = true;
+    private volatile String desktopUserAgent;
     private boolean backLongPressTriggered;
     private boolean tvFullscreenMode;
     private final AutoFullscreenRequest autoFullscreenRequest = new AutoFullscreenRequest();
@@ -430,7 +431,8 @@ public class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         webView.setInitialScale(100);
         settings.setTextZoom(100);
-        settings.setUserAgentString(DesktopHtmlInterceptor.DESKTOP_USER_AGENT);
+        desktopUserAgent = DesktopUserAgent.fromWebViewUserAgent(WebSettings.getDefaultUserAgent(this));
+        settings.setUserAgentString(desktopUserAgent);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -471,7 +473,7 @@ public class MainActivity extends Activity {
                         && (url.getPort() == -1 || url.getPort() == 443)) {
                     WebResourceResponse response;
                     if (request.isForMainFrame()) {
-                        response = DesktopHtmlInterceptor.loadDesktopHtml(url.toString(),
+                        response = DesktopHtmlInterceptor.loadDesktopHtml(url.toString(), desktopUserAgent,
                                 preferences.getBoolean(PREF_WEBSITE_AUTOPLAY, true));
                     } else {
                         response = DesktopHtmlInterceptor.loadStartupScript(
