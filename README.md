@@ -179,7 +179,7 @@ changelog notes and debug-signed APK.
 
 - `TvWebScripts.java`: loads and caches the injected JS, and builds the small calls into it.
 - `SettingsOverlay.java`: the in-app settings menu UI and its options.
-- `DesktopHtmlInterceptor.java`: rewrites the initial HTML response to force the desktop viewport.
+- `DesktopHtmlInterceptor.java`: sets the desktop viewport and serves the TV startup scripts to both WebView and the site's service worker.
 - `AutoFullscreenRequest.java`: scopes automatic fullscreen retries to the selected video and invalidates cancelled requests.
 - `CursorView.java`: the on-screen pointer used in mouse mode.
 
@@ -194,3 +194,5 @@ The CSS and JavaScript injected into Dreaming Spanish pages after load — to ad
 Navigation reuses layout measurements only within a single remote-key action. Player controls update in batches when relevant elements change. Autoplay reuses the active switch, and automatic fullscreen checks player readiness instead of waiting a fixed startup delay.
 
 Run all behavior regression tests with `node --test tools/*.test.mjs` using Node.js 22 and a JDK on `PATH` or configured through `JAVA_HOME`. The suite covers playback state, player controls, and fullscreen request cancellation. Run Android Lint with `./gradlew lintDebug`.
+
+To check startup on a TV, let the signed-in video grid load, then force-stop and reopen the app without clearing its data. The site's service worker can take over script requests on subsequent launches. Confirm that the grid loads again and pressing Right moves focus to the next card. If the screen stays blank, check Logcat for HTML returned in place of JavaScript under `/_dreamingspanish_tv/`.

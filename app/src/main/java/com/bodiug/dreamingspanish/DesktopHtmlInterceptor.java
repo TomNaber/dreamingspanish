@@ -1,6 +1,10 @@
 package com.bodiug.dreamingspanish;
 
+import android.net.Uri;
 import android.webkit.CookieManager;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 
 import java.io.ByteArrayInputStream;
@@ -29,6 +33,26 @@ final class DesktopHtmlInterceptor {
                     + "[^>]*\\ssrc=\"(" + WEBSITE_MODULE_PATH + ")\"[^>]*>\\s*</script>");
 
     private DesktopHtmlInterceptor() {
+    }
+
+    static boolean isWebsiteGet(WebResourceRequest request) {
+        if (request == null || !"GET".equalsIgnoreCase(request.getMethod())) return false;
+        Uri url = request.getUrl();
+        return url != null && "https".equals(url.getScheme())
+                && "app.dreaming.com".equals(url.getHost())
+                && (url.getPort() == -1 || url.getPort() == 443);
+    }
+
+    static void installServiceWorkerClient(String networkPolicyScript) {
+        // Once the site has a service worker, its fetches bypass WebViewClient.
+        // The process-wide client must not hold a reference to the Activity.
+        ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                if (!isWebsiteGet(request) || request.isForMainFrame()) return null;
+                return loadStartupScript(request.getUrl().getEncodedPath(), networkPolicyScript);
+            }
+        });
     }
 
     static WebResourceResponse loadDesktopHtml(String url, String userAgent, boolean autoplayEnabled) {

@@ -143,6 +143,7 @@ public class MainActivity extends Activity {
         setContentView(root);
 
         tvWebScripts = new TvWebScripts(this);
+        DesktopHtmlInterceptor.installServiceWorkerClient(tvWebScripts.networkPolicyScript());
         settingsOverlay = new SettingsOverlay(this, root, settingsListener);
 
         webView = new WebView(this);
@@ -485,26 +486,13 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                if (request == null || !"GET".equalsIgnoreCase(request.getMethod())) {
-                    return super.shouldInterceptRequest(view, request);
+                if (!DesktopHtmlInterceptor.isWebsiteGet(request)) return null;
+                if (request.isForMainFrame()) {
+                    return DesktopHtmlInterceptor.loadDesktopHtml(request.getUrl().toString(), desktopUserAgent,
+                            preferences.getBoolean(PREF_WEBSITE_AUTOPLAY, true));
                 }
-                Uri url = request.getUrl();
-                if (url != null && "https".equals(url.getScheme())
-                        && "app.dreaming.com".equals(url.getHost())
-                        && (url.getPort() == -1 || url.getPort() == 443)) {
-                    WebResourceResponse response;
-                    if (request.isForMainFrame()) {
-                        response = DesktopHtmlInterceptor.loadDesktopHtml(url.toString(), desktopUserAgent,
-                                preferences.getBoolean(PREF_WEBSITE_AUTOPLAY, true));
-                    } else {
-                        response = DesktopHtmlInterceptor.loadStartupScript(
-                                url.getEncodedPath(), tvWebScripts.networkPolicyScript());
-                    }
-                    if (response != null) {
-                        return response;
-                    }
-                }
-                return super.shouldInterceptRequest(view, request);
+                return DesktopHtmlInterceptor.loadStartupScript(
+                        request.getUrl().getEncodedPath(), tvWebScripts.networkPolicyScript());
             }
 
             @Override
