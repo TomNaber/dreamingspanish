@@ -1,5 +1,17 @@
 # Changelog
 
+## R1
+
+Our first Android TV release builds on [Dreaming Spanish v1.0.6](https://github.com/bodiug/dreamingspanish/tree/d16ddf6ad475e66b447ff66e1dbe0a857d57f0d5). It adds the following improvements for TV remotes.
+
+- **Browse with previews.** An indigo ring shows the selected card. Stay on a card for one second to start a muted preview where available. Move away to stop it.
+- **Seek from the remote.** Press Left or Right to skip 10 seconds, even with controls hidden. Hold for two seconds to switch to 30-second skips. Press OK to show the timeline and again to pause or resume.
+- **Navigate menus and sign in.** Use the D-pad to reach email login and move through dialogs, filters, and pages such as Series and Library. Back dismisses the keyboard or open menu first.
+- **Match the display to the video.** On Android TV 12 or later, fullscreen playback can request a compatible refresh rate when the display supports seamless switching. Pausing or exiting restores the default. Embedded YouTube playback keeps the default rate.
+- **Start up with the site's security policy intact.** The app loads its startup scripts as separate files so it can leave the website's restrictions on inline scripts in place.
+
+The APK is debug-signed. Direct hosted playback and WebView version detection come from upstream v1.0.6 and earlier.
+
 ## v1.0.6
 
 ### Improved

@@ -62,30 +62,104 @@ test('video activation includes its destination for scoped automatic fullscreen'
   assert.equal(f.calls.filter((value) => value === 'click').length, 1);
 });
 
-test('idle timeout hides controls even while a player button remains selected', () => {
-  const classes = new Set(['__ds-tv-selection-active']);
-  const controls = {
-    classList: {
-      add: (name) => classes.add(name),
-      remove: (...names) => names.forEach((name) => classes.delete(name)),
-    },
-  };
-  const player = { classList: { add() {}, remove() {} }, dispatchEvent() {} };
-  const host = { querySelector: (selector) => selector.includes('ds-tv-player-controls') ? controls : player };
-  let timeout;
-  const context = vm.createContext({
-    window: {},
-    document: { querySelector: () => host },
-    MouseEvent: class {},
-    setTimeout: (callback) => { timeout = callback; }, clearTimeout() {},
-    setInterval() {}, clearInterval() {},
+const overlay = readFileSync(new URL('../app/src/main/assets/js/ds-tv-overlay.js', import.meta.url), 'utf8');
+
+function overlayFixture() {
+  const timers = new Map();
+  let time = 40, paused = false, now = 0, menu = false;
+  const element = () => ({
+    classList: new Set(), setAttribute() {}, focus() {}, blur() {},
+    firstElementChild: {}, lastElementChild: {}, style: { setProperty() {} },
   });
-  vm.runInContext(section('  window.__dsTvRevealPlayerControls =', '  window.__dsTvEnterTvFullscreen ='), context);
-  context.window.__dsTvRevealPlayerControls(null);
-  assert(classes.has('__ds-tv-reveal'));
-  timeout();
-  assert.equal(classes.has('__ds-tv-reveal'), false);
-  assert.equal(classes.has('__ds-tv-selection-active'), false);
+  const bar = element(), feedback = {}, buttons = [element(), element(), element()];
+  for (const el of [bar, ...buttons]) el.classList.remove = el.classList.delete;
+  const classes = new Set(['__ds-tv-selection-active']);
+  const panel = {
+    isConnected: true, parentElement: { querySelector: () => menu },
+    classList: { add: name => classes.add(name), remove: (...names) => names.forEach(name => classes.delete(name)) },
+    contains: el => el === bar || buttons.includes(el),
+    querySelectorAll: () => buttons,
+    querySelector: selector => selector === 'button' ? buttons[0] : selector === '.ds-tv-timeline' ? bar : feedback,
+  };
+  const window = {
+    __dsTvOpenPopup: () => menu,
+    __dsTvProgress: () => ({ time, duration: 300, paused }),
+    __dsTvSeek: value => { time = value; return true; },
+    __dsTvSetPlayback: () => { paused = !paused; window.__dsTvOverlay.refresh(); },
+  };
+  vm.runInNewContext(overlay, {
+    window, location: { pathname: '/watch' }, document: { querySelector: () => panel },
+    Date: { now: () => now },
+    setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); },
+  });
+  return {
+    window, panel, buttons, classes, bar, feedback, key: window.__dsTvOverlay.key,
+    get time() { return time; }, get paused() { return paused; },
+    advance(ms) { now += ms; },
+    openMenu() { menu = true; window.__dsTvOverlay.show(panel); },
+    idle() { for (const [fn, delay] of timers) if (delay === 5000) fn(); },
+  };
+}
+
+test('idle timeout hides controls even while a player button remains selected', () => {
+  const f = overlayFixture();
+  f.key('up');
+  assert(f.classes.has('__ds-tv-reveal'));
+  f.idle();
+  assert.equal(f.classes.size, 0);
+  assert.equal(f.window.__dsTvSelected, null);
+  f.key('ok');
+  assert.equal(f.paused, false);
+  assert.equal(f.window.__dsTvSelected, f.bar);
+});
+
+test('OK reveals then toggles, paused overlay stays open and Back hides it', () => {
+  const f = overlayFixture();
+  f.key('first');
+  assert(!f.window.__dsTvOverlay.visible());
+  f.key('ok');
+  assert.equal(f.bar.firstElementChild.textContent, '00:40');
+  assert.equal(f.bar.lastElementChild.textContent, '05:00');
+  assert(!f.paused);
+  f.key('ok');
+  f.idle();
+  assert(f.paused && f.window.__dsTvOverlay.visible());
+  f.key('left');
+  assert.equal(f.time, 30);
+  assert(f.paused);
+  assert(f.window.__dsTvOverlay.hide());
+  assert(!f.window.__dsTvOverlay.hide());
+});
+
+test('hidden controls seek immediately, taps accumulate and holds accelerate', () => {
+  const f = overlayFixture();
+  f.key('right');
+  assert.equal(f.time, 50);
+  assert.equal(f.feedback.textContent, '+10s');
+  f.key('right'); f.key('right');
+  assert.equal(f.time, 70);
+  f.key('right', 100);
+  assert.equal(f.time, 70);
+  f.advance(2100);
+  f.key('right', 2100);
+  assert.equal(f.time, 100);
+  f.idle();
+  f.key('left');
+  assert.equal(f.time, 90);
+});
+
+test('Up enters the button row, Down returns to seeking and menus take priority', () => {
+  const f = overlayFixture();
+  f.key('ok'); f.key('up'); f.key('right');
+  assert.equal(f.window.__dsTvSelected, f.buttons[1]);
+  assert.equal(f.key('ok'), false);
+  f.key('down');
+  assert.equal(f.window.__dsTvSelected, f.bar);
+  f.openMenu();
+  f.idle();
+  assert(f.window.__dsTvOverlay.visible());
+  assert.equal(f.key('left'), false);
+  assert.equal(f.time, 40);
 });
 
 test('automatic fullscreen rejects a different video while manual fullscreen still works', () => {

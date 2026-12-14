@@ -20,9 +20,10 @@ function fixture() {
   });
   vm.runInContext(script, context);
   return {
-    location,
+    location, window: context.window,
     get iframe() { return iframe; },
     set iframe(value) { iframe = value; },
+    get video() { return video; },
     set video(value) { video = value; },
     ended: () => context.window.__dsTvHasVideoEnded(),
     ready: () => context.window.__dsTvIsPlayerReady(),
@@ -138,4 +139,56 @@ test('automatic fullscreen waits for the current player rather than a placeholde
   assert.equal(f.ready(), true);
   video.ended = true;
   assert.equal(f.ready(), false);
+});
+
+test('Shaka seeks clamp to duration and preserve pause', () => {
+  const f = fixture();
+  const video = { currentTime: 30, duration: 90, paused: true };
+  f.video = video;
+  f.window.__dsTvSeek(-5);
+  assert.equal(video.currentTime, 0);
+  f.window.__dsTvSeek(100);
+  assert.equal(video.currentTime, 90);
+  assert(video.paused);
+  video.duration = NaN;
+  assert.equal(f.window.__dsTvSeek(10), false);
+});
+
+test('YouTube seeks accumulate across late messages and reset on replacement', () => {
+  const f = fixture();
+  const calls = [];
+  f.window.__dsTvYoutubeCommand = (type, args) => calls.push([type, ...args]);
+  const delivery = { event: 'infoDelivery' };
+  f.message({ duration: 70, currentTime: 35, playerState: 2 }, delivery);
+  assert(f.window.__dsTvProgress().paused);
+  f.window.__dsTvSeek(45);
+  f.message({ currentTime: 35 }, delivery);
+  f.window.__dsTvSeek(f.window.__dsTvProgress().time + 10);
+  assert.deepEqual(calls, [['seekTo', 45, true], ['seekTo', 55, true]]);
+  f.iframe = { src: 'different', contentWindow: {} };
+  assert.equal(f.window.__dsTvSeek(30), false);
+});
+
+test('fullscreen sampling needs a stable video and returns no preference on pause or replacement', () => {
+  const f = fixture();
+  let frames = 100;
+  const video = { currentTime: 30, playbackRate: 1, paused: false,
+    getVideoPlaybackQuality: () => ({ totalVideoFrames: frames }) };
+  f.video = video;
+  const sample = f.window.__dsTvFrameRate;
+  assert.equal(sample(), 0);
+  video.currentTime += 4;
+  frames += 100;
+  assert.equal(sample(), 25);
+  video.paused = true;
+  assert.equal(sample(), 0);
+  f.video = { ...video, paused: false };
+  assert.equal(sample(), 0);
+  f.video.currentTime += 4;
+  frames += 96;
+  assert.equal(sample(), 24);
+  f.video.playbackRate = 2;
+  assert.equal(sample(), 0);
+  f.video = null;
+  assert.equal(sample(), 0);
 });

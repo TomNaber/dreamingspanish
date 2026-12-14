@@ -22,7 +22,7 @@ class TvWebScripts {
 
     TvWebScripts(Context context) {
         this.assetManager = context.getApplicationContext().getAssets();
-        networkPolicyScript = readAsset("js/ds-tv-network.js");
+        networkPolicyScript = readAsset("js/ds-tv-network.js") + "\n" + readAsset("js/ds-tv-pointer.js");
     }
 
     String networkPolicyScript() {
@@ -31,7 +31,8 @@ class TvWebScripts {
 
     String coreScript() {
         if (coreScript == null) {
-            coreScript = readAsset("js/ds-tv-playback-state.js") + "\n" + readAsset(CORE_ASSET);
+            coreScript = readAsset("js/ds-tv-playback-state.js") + "\n" + readAsset("js/ds-tv-overlay.js")
+                    + "\n" + readAsset(CORE_ASSET) + "\n" + readAsset("js/ds-tv-preview.js");
         }
         return coreScript;
     }
@@ -56,8 +57,12 @@ class TvWebScripts {
         return "window.__dsTvSelectedElementAction('" + action + "');";
     }
 
-    String spatialNavigateCall(String direction) {
-        return "window.__dsTvSpatialNavigate('" + direction + "');";
+    String spatialNavigateCall(String direction, long heldMillis) {
+        return "window.__dsTvSpatialNavigate('" + direction + "'," + heldMillis + ");";
+    }
+
+    String previewPointerCall(float x, float y, int width, int height) {
+        return "window.__dsTvPreview?.pointer(" + x + "," + y + "," + Math.max(1, width) + "," + Math.max(1, height) + ");";
     }
 
     String syncSelectionCall() {
@@ -93,8 +98,9 @@ class TvWebScripts {
         return "window.__dsTvSetPlayback('" + action + "');";
     }
 
-    String videoEndedCall() {
-        return "window.__dsTvHasVideoEnded();";
+    String playbackStatusCall(boolean sampleRate) {
+        return "window.__dsTvHasVideoEnded() ? -1 : "
+                + (sampleRate ? "window.__dsTvFrameRate();" : "0;");
     }
 
     String clearStorageCall() {

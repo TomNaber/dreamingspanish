@@ -14,7 +14,7 @@ test('player changes are batched without polling or rescanning the document', ()
     querySelectorAll: () => { subtreeScans++; return []; },
   };
   const context = vm.createContext({
-    window: {}, clearInterval() {}, cancelAnimationFrame() {},
+    window: {}, location: { pathname: '/spanish/watch' }, clearInterval() {}, cancelAnimationFrame() {},
     requestAnimationFrame: (callback) => { frames.push(callback); return frames.length; },
     document: {
       body: {}, contains: () => true,

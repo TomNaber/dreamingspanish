@@ -89,12 +89,12 @@ test('post-click "nearest" keeps focus on a focused text field so the keyboard s
   assert.equal(email.focused, before);
 });
 
-test('moving past the email field reaches Google without opening the keyboard', () => {
+test('moving past the email field reaches Create an account without opening the keyboard', () => {
   const label = makeElement('label', { tag: 'LABEL', left: 340, top: 220, width: 100, height: 30 });
   const email = makeElement('email', { tag: 'INPUT', type: 'email', left: 340, top: 260, width: 340, height: 44 });
   const submit = makeElement('submit', { left: 340, top: 320, width: 340, height: 44 });
-  const google = makeElement('Continue with Google', { left: 340, top: 420, width: 340, height: 44 });
-  const ctx = setup({ dialog: { items: [label, email, submit, google] } });
+  const signup = makeElement('Create an account', { left: 340, top: 420, width: 340, height: 44 });
+  const ctx = setup({ dialog: { items: [label, email, submit, signup] } });
   ctx.window.__dsTvSelected = label;
   ctx.window.__dsTvSpatialNavigate('down');
   assert.equal(ctx.window.__dsTvSelected, email);
@@ -102,7 +102,7 @@ test('moving past the email field reaches Google without opening the keyboard', 
   ctx.window.__dsTvSpatialNavigate('down');
   assert.equal(ctx.window.__dsTvSelected, submit);
   ctx.window.__dsTvSpatialNavigate('down');
-  assert.equal(ctx.document.activeElement, google);
+  assert.equal(ctx.document.activeElement, signup);
 });
 
 test('the top bar (Log in) is reachable above the browse toolbar, and up from videos still lands on the toolbar', () => {

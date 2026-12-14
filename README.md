@@ -20,6 +20,10 @@ This app was built with AI assistance.
 The source code is available under the [MIT License](LICENSE). This license does
 not grant rights to Dreaming Spanish's content, branding, or service.
 
+## [R1 release highlights](CHANGELOG.md#r1)
+
+This fork adds muted card previews, a playback timeline with accelerated seeking, improved remote navigation and email login, and seamless refresh rate matching on supported TVs.
+
 ## Features
 
 - Android TV launcher support with app icon and banner.
@@ -39,7 +43,7 @@ not grant rights to Dreaming Spanish's content, branding, or service.
 
 ## Remote Control
 
-In selection mode an indigo ring marks the current item. Video cards enlarge slightly when motion is enabled. The pointer appears only in mouse mode.
+In selection mode an indigo ring marks the current item. Video cards keep their size while you move. Where the site provides a preview, it starts muted after one second on the same card and stops when you move away. The pointer appears only in mouse mode.
 
 - `DPAD left/right/up/down`: move the current selection.
 - `OK` / `Enter`: activate the selected item.
@@ -49,11 +53,22 @@ In selection mode an indigo ring marks the current item. Video cards enlarge sli
 - `Channel up/down`, `Page up/down`, or media seek keys: scroll the page.
 - Media play/pause keys: toggle video playback when supported by the current player.
 
-In the login dialog, press Down to reach Continue with Google. Press OK on Email to open the keyboard. Back hides the keyboard first. In the emulator, Backspace deletes text and hides the keyboard when the field is empty.
+In the login dialog, press OK on Email and enter the email address associated with your Dreaming account. Back hides the keyboard first. In the emulator, Backspace deletes text and hides the keyboard when the field is empty.
 
 On Profile, Series, Library, Progress and Premium, press Right from the sidebar or Down from the header to enter the page. Use the arrow keys to navigate its controls and scroll through long lists.
 
-On browse pages, the app prefers selecting video cards and avoids most surrounding buttons. On watch pages, the selectable player controls are limited to play/pause, quality, and fullscreen where possible.
+On browse pages, the app prefers selecting video cards and avoids most surrounding buttons.
+
+### During playback
+
+- Press `OK` to show the timeline and controls. Press `OK` again to pause or resume.
+- Press `Left` or `Right` to rewind or advance 10 seconds, even when controls are hidden. Hold for repeated skips. After two seconds, each skip increases to 30 seconds.
+- Press `Up` to reach the buttons, then `Left` or `Right` to choose Play/Pause, Quality or Fullscreen. Press `OK` to activate the button, or `Down` to return to the timeline.
+- Press `Back` to close Quality, hide the controls, then leave fullscreen on successive presses.
+
+Controls hide after five seconds of inactivity during playback. They stay visible while paused or choosing quality. Seeking becomes available when the player reports its position and duration.
+
+On Android TV 12 or later, fullscreen playback can request a compatible refresh rate after measuring the video frame rate. The app only requests seamless alternatives reported by the display. It keeps the default for embedded YouTube, unsupported modes and devices, and restores the default on pause or exit.
 
 ## Settings Menu
 
@@ -142,16 +157,21 @@ or:
 Every push and pull request runs `.github/workflows/ci.yml`, which runs the
 behavior regression tests, builds the debug APK, and runs Android Lint.
 
-Pushing a version tag (`vX.Y.Z`) runs `.github/workflows/release.yml`, which
-runs the tests and Android Lint, builds the debug APK, and publishes a GitHub
-Release with that APK attached. Before tagging, update the app version and add
-a matching section to [`CHANGELOG.md`](CHANGELOG.md); the workflow uses that
-section as the release notes:
+This fork releases from `main` using tags `R1`, `R2`, and so on. Increment
+`versionCode` in `app/build.gradle`, set `versionName` to the tag, and add a
+matching section to [CHANGELOG.md](CHANGELOG.md). Push the release commit to
+`main` before pushing its tag. For example, for the next release after R1:
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git switch main
+git push origin main
+git tag -a R2 -m "R2"
+git push origin R2
 ```
+
+The release workflow verifies the tagged commit belongs to `main`, runs the
+tests and Android lint, and publishes a GitHub release with the matching
+changelog notes and debug-signed APK.
 
 ## Development Notes
 

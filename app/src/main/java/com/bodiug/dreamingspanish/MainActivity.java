@@ -5,14 +5,17 @@ import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
@@ -55,6 +58,9 @@ public class MainActivity extends Activity {
     private volatile String desktopUserAgent;
     private boolean backLongPressTriggered;
     private boolean tvFullscreenMode;
+    private boolean resumed;
+    private float baselineRefreshRate;
+    private float[] seamlessRates;
     private final AutoFullscreenRequest autoFullscreenRequest = new AutoFullscreenRequest();
     private final Runnable autoFullscreenRunnable = this::tryAutoFullscreen;
     private int pageGeneration;
@@ -75,6 +81,7 @@ public class MainActivity extends Activity {
         @Override
         public void onNavigationModeChanged(boolean enabled) {
             mouseMode = enabled;
+            webView.evaluateJavascript("window.__dsTvPreview?.mode(" + mouseMode + ");", null);
         }
 
         @Override
@@ -181,6 +188,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (tvFullscreenMode) scheduleVideoEndedCheck();
         hideSystemUi();
         webView.onResume();
         webView.requestFocus();
@@ -188,7 +197,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        resumed = false;
+        handler.removeCallbacks(videoEndedCheckRunnable);
+        clearRefreshRate();
         CookieManager.getInstance().flush();
+        webView.evaluateJavascript("window.__dsTvPreview?.stop();", null);
         webView.onPause();
         super.onPause();
     }
@@ -212,7 +225,9 @@ public class MainActivity extends Activity {
         if (fullScreenView != null) {
             exitFullScreenVideo();
         } else if (webView != null && canReturnToBrowse()) {
-            webView.goBack();
+            // The site pushes watch routes from synthetic remote clicks. WebView.goBack()
+            // may skip a gesture-less history entry, even with Browse immediately behind it.
+            webView.evaluateJavascript("window.history.back();", null);
         } else if (webView != null && !isStartPage(webView.getUrl())) {
             pageGeneration++;
             webView.loadUrl(START_URL);
@@ -310,6 +325,8 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        if (isConfirmKey(keyCode) && event.getRepeatCount() > 0) return true;
+        long heldMillis = event.getRepeatCount() == 0 ? 0 : event.getEventTime() - event.getDownTime();
         if (mouseMode) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 moveMouse(-1, 0);
@@ -331,10 +348,10 @@ public class MainActivity extends Activity {
         }
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
-            navigateToElement("left");
+            navigateToElement("left", heldMillis);
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            navigateToElement("right");
+            navigateToElement("right", heldMillis);
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             navigateToElement("up");
@@ -374,6 +391,7 @@ public class MainActivity extends Activity {
         }
         cursorView.setVisibility(View.INVISIBLE);
         handler.removeCallbacks(hideCursorRunnable);
+        webView.evaluateJavascript("window.__dsTvPreview?.stop();", null);
         settingsOverlay.show(mouseMode, autoplayEnabled, autoFullscreenEnabled);
         hideSystemUi();
     }
@@ -402,6 +420,7 @@ public class MainActivity extends Activity {
         pageGeneration++;
         cancelAutoFullscreen();
         tvFullscreenMode = false;
+        clearRefreshRate();
         handler.removeCallbacks(videoEndedCheckRunnable);
         webView.reload();
     }
@@ -410,6 +429,8 @@ public class MainActivity extends Activity {
         showCursorTemporarily();
         cursorView.moveBy(dx * dpToPx(MOUSE_STEP_DP), dy * dpToPx(MOUSE_STEP_DP));
         scrollIfNearVerticalEdge(dy);
+        webView.evaluateJavascript(tvWebScripts.previewPointerCall(cursorView.getCursorX(),
+                cursorView.getCursorY(), webView.getWidth(), webView.getHeight()), null);
     }
 
     private void toggleVideoPlayback() {
@@ -493,6 +514,7 @@ public class MainActivity extends Activity {
                     handler.removeCallbacks(videoEndedCheckRunnable);
                 }
                 injectTvLayoutSupport(() -> {
+                    webView.evaluateJavascript("window.__dsTvPreview?.mode(" + mouseMode + ");", null);
                     injectTvFocusSupport();
                     injectAutoplaySupport();
                     navigateToElement("first");
@@ -555,6 +577,7 @@ public class MainActivity extends Activity {
         root.removeView(fullScreenView);
         fullScreenView = null;
         tvFullscreenMode = false;
+        clearRefreshRate();
         handler.removeCallbacks(videoEndedCheckRunnable);
         webView.setVisibility(View.VISIBLE);
         webView.evaluateJavascript(tvWebScripts.exitFullScreenVideoCleanupCall(), null);
@@ -625,23 +648,50 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void clearRefreshRate() {
+        if (seamlessRates == null) return;
+        setRefreshRate(0);
+        seamlessRates = null;
+    }
+
+    private void setRefreshRate(float rate) {
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        if (params.preferredRefreshRate == rate) return;
+        params.preferredRefreshRate = rate;
+        getWindow().setAttributes(params);
+    }
+
     private void checkVideoEnded() {
-        if (!tvFullscreenMode || webView == null) {
+        if (!resumed || !tvFullscreenMode || webView == null) {
             return;
         }
         int generation = autoFullscreenRequest.generation();
-        evaluatePageScript(tvWebScripts.videoEndedCall(), value -> {
-            if (!tvFullscreenMode || generation != autoFullscreenRequest.generation()) return;
-            if ("true".equals(value)) {
+        if (seamlessRates == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && getDisplay() != null) {
+            Display.Mode mode = getDisplay().getMode();
+            baselineRefreshRate = mode.getRefreshRate();
+            seamlessRates = mode.getAlternativeRefreshRates();
+        }
+        boolean canMatch = seamlessRates != null && seamlessRates.length > 0;
+        evaluatePageScript(tvWebScripts.playbackStatusCall(canMatch), value -> {
+            if (!resumed || !tvFullscreenMode || generation != autoFullscreenRequest.generation()) return;
+            if ("-1".equals(value)) {
                 exitTvFullscreenMode();
             } else if (tvFullscreenMode) {
+                if (canMatch && seamlessRates != null) {
+                    int fps = value != null && value.matches("[0-9]{1,2}") ? Integer.parseInt(value) : 0;
+                    setRefreshRate(PlaybackRefreshRate.choose(fps, baselineRefreshRate, seamlessRates));
+                }
                 scheduleVideoEndedCheck();
             }
         });
     }
 
     private void navigateToElement(String direction) {
-        evaluatePageScript(tvWebScripts.spatialNavigateCall(direction), value -> {
+        navigateToElement(direction, 0);
+    }
+
+    private void navigateToElement(String direction, long heldMillis) {
+        evaluatePageScript(tvWebScripts.spatialNavigateCall(direction, heldMillis), value -> {
             if ("\"SCROLLED\"".equals(value)) {
                 postPageAction(() -> navigateToElement("nearest"), 120);
             } else {
@@ -683,6 +733,7 @@ public class MainActivity extends Activity {
 
     private void pageChanged(String url) {
         pageGeneration++;
+        clearRefreshRate();
         currentPage = url;
         autoFullscreenRequest.onNavigation(url);
         if (!autoFullscreenRequest.isPending()) handler.removeCallbacks(autoFullscreenRunnable);
@@ -719,7 +770,9 @@ public class MainActivity extends Activity {
     private void closeOpenPopup() {
         evaluatePageScript(tvWebScripts.closeOpenPopupCall(), value -> {
             if (!"true".equals(value)) {
-                navigateHomeOrExit();
+                evaluatePageScript(tvWebScripts.hideVisiblePlayerControlsCall(), hidden -> {
+                    if (!"true".equals(hidden)) navigateHomeOrExit();
+                });
             }
         });
     }
@@ -743,6 +796,7 @@ public class MainActivity extends Activity {
     private void exitTvFullscreenMode() {
         cancelAutoFullscreen();
         tvFullscreenMode = false;
+        clearRefreshRate();
         handler.removeCallbacks(videoEndedCheckRunnable);
         if (webView != null) {
             webView.evaluateJavascript(tvWebScripts.exitTvFullscreenCall(), null);

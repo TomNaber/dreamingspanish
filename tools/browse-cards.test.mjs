@@ -55,7 +55,7 @@ function fixture(legacy = false) {
   });
   vm.runInContext(core.slice(core.indexOf('  window.__dsTvPointerAction ='), core.indexOf('  window.__dsTvHasOpenPopup =')), context);
   vm.runInContext(core.slice(core.indexOf('  window.__dsTvSpatialNavigate ='), core.lastIndexOf('\n})();')), context);
-  return { window: context.window, menuItem, cards, clicks };
+  return { window: context.window, document: context.document, menuItem, cards, clicks };
 }
 
 for (const legacy of [false, true]) {
@@ -88,4 +88,21 @@ test('returning to the same filtered page restores the opened card only once', (
   assert.equal(window.__dsTvSelected, cards[6]);
   window.__dsTvSpatialNavigate('first');
   assert.equal(window.__dsTvSelected, cards[0]);
+});
+
+test('horizontal movement measures only the selected card and its neighbor', () => {
+  const { window, document, cards } = fixture();
+  window.__dsTvSelected = cards[0];
+  const measured = new Set();
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect;
+    card.getBoundingClientRect = () => { measured.add(card); return rect(); };
+  }
+  document.elementFromPoint = () => cards[1];
+  window.__dsTvSpatialNavigate('right');
+  assert.equal(window.__dsTvSelected, cards[1]);
+  assert.deepEqual([...measured], cards.slice(0, 2));
+  document.elementFromPoint = () => cards[6];
+  window.__dsTvSpatialNavigate('right');
+  assert.equal(window.__dsTvSelected, cards[2], 'a different row must fall back to spatial navigation');
 });
