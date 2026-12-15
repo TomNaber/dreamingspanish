@@ -1,23 +1,18 @@
 # Changelog
 
-## R3
-
-- **Cancel the next video with the remote.** When the autoplay countdown appears, the app highlights Cancel, including in fullscreen. Press **OK** or **Back** to stop the countdown. Autoplay stays enabled for later videos.
-- **Keep one focus ring on the card.** Opening a video no longer briefly outlines its title inside the selected card.
-
-Install `Dreaming-Spanish-TV-R3.apk` over R1 or R2 to keep your login and settings. R3 uses the same debug signing certificate as both earlier releases.
-
 ## R2
 
 R2 fixes a blank screen on startup and makes Browse quicker to navigate with a TV remote.
 
 - **Reopen the app reliably.** Startup scripts now load even when the website's service worker handles requests.
 - **Keep your Browse settings.** The TV remembers your last sort and filters across launches. Search text and video links stay out of the saved settings. Reset session restores the defaults.
-- **Scroll through videos.** The D-pad keeps focus in the same column as you move between rows. Nearby cards glide into place while WebView can defer layout for distant rows.
+- **Move one row per press.** Up and Down keep the selection in the same column. Cards stay the same size and titles keep their line breaks as rows load.
+- **Keep one focus ring on the card.** Opening a video no longer briefly outlines its title inside the selected card.
+- **Cancel the next video with the remote.** When the autoplay countdown appears, the app highlights Cancel, including in fullscreen. Press **OK** or **Back** to stop the countdown. Autoplay stays enabled for later videos.
 - **See thumbnails sooner.** On repeat launches, the app checks the first two rows against the previous list and starts loading matching thumbnails while the grid takes shape. The app adds no video prefetching or video cache.
 - **Return to Browse faster.** Back can reuse the loaded Browse page after a video or a visit to Series, Library or Progress.
 
-To update from R1, install `Dreaming-Spanish-TV-R2.apk` over the existing app. The APK uses the same debug signing certificate as R1, so you can keep your login and settings.
+Install `Dreaming-Spanish-TV-R2.apk` over R1, the earlier R2 build or R3 to keep your login and settings. This updated R2 uses Android version code 11 and the same debug signing certificate as the previous builds.
 
 ## R1
 

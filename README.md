@@ -22,9 +22,9 @@ This app was built with AI assistance.
 The source code is available under the [MIT License](LICENSE). This license does
 not grant rights to Dreaming Spanish's content, branding, or service.
 
-## [R3 release highlights](CHANGELOG.md#r3)
+## [R2 release highlights](CHANGELOG.md#r2)
 
-Press **OK** or **Back** during the autoplay countdown to cancel the next video. Opening a video now keeps a single focus ring around its card.
+Browse remembers your sort and filters and loads familiar thumbnails sooner. Each press of **Up** or **Down** moves one row, keeping card sizes and title wrapping stable. Opening a video keeps a single focus ring around its card. Press **OK** or **Back** during the autoplay countdown to cancel the next video.
 
 ## Features
 
@@ -60,7 +60,7 @@ In the login dialog, press OK on Email and enter the email address associated wi
 
 On Profile, Series, Library, Progress and Premium, press Right from the sidebar or Down from the header to enter the page. Use the arrow keys to navigate its controls and scroll through long lists.
 
-On browse pages, the app prefers selecting video cards and avoids most surrounding buttons.
+On the Browse grid, each press of Up or Down moves one row in the same column. Release and press again for another row. Holding a direction still works for seeking during playback.
 
 ### During playback
 
@@ -164,23 +164,25 @@ behavior regression tests, builds the debug APK, and runs Android Lint.
 This fork releases from `main` using tags `R1`, `R2`, and so on. Increment
 `versionCode` in `app/build.gradle`, set `versionName` to the tag, and add a
 matching section to [CHANGELOG.md](CHANGELOG.md). Push the release commit to
-`main` before pushing its tag. For example, for the next release after R3:
+`main` before pushing its tag. For a new release, use the version from Gradle.
 
 ```sh
 git switch main
 git push origin main
-git tag -a R4 -m "R4"
-git push origin R4
+tag=$(awk -F'"' '/versionName/ {print $2; exit}' app/build.gradle)
+git tag -a "$tag" -m "$tag"
+git push origin "refs/tags/$tag"
 ```
 
 The release workflow verifies the tagged commit belongs to `main`, runs the
-tests and Android lint, and creates a draft GitHub release with the matching
-changelog notes. GitHub runners generate temporary debug keys, so their APKs
+tests and Android lint, and creates a draft GitHub release for new tags with
+the matching changelog notes. GitHub runners generate temporary debug keys, so their APKs
 cannot update existing installations. Build the tagged commit locally with
 the original debug keystore using `./gradlew assembleDebug`. Verify that
 `apksigner verify --print-certs` reports the same certificate SHA-256 digest
-as the previous published APK. Attach the APK as `Dreaming-Spanish-TV-R4.apk`
-for the example above, then publish the draft.
+as the previous published APK. Attach the APK as `Dreaming-Spanish-TV-${tag}.apk`
+and publish the draft. When replacing an existing release, increase `versionCode`
+above every published build and update the APK and notes on its existing page.
 
 ## Development Notes
 
@@ -196,7 +198,7 @@ for the example above, then publish the draft.
 The CSS and JavaScript injected into Dreaming Spanish pages after load — to adapt layout, navigation, playback controls, fullscreen behavior, autoplay handling, and menu focus for Android TV — lives in `app/src/main/assets/js/`:
 
 - `ds-tv-core.js`: layout CSS, the shared player-controls overlay, and D-pad spatial navigation.
-- On the initial four-column Browse grid, `ds-tv-core.js` lets WebView defer layout inside the last 13 of 23 rows. The first ten rows stay ready for quick navigation. The site still controls which cards exist. WebView uses a 257 px height estimate until it measures a deferred card.
+- On the four-column Browse grid, `ds-tv-core.js` keeps the first ten rows ready and lets WebView defer layout inside distant cards. Both visible and deferred cards reserve 275 px for the thumbnail, four title lines and badges. The row gap accounts for the difference from the site's 240 px placeholder so replacing offscreen rows keeps the selected card in place.
 - `ds-tv-scroll.js` shifts nearby cards and keeps previously shifted cards moving until the gesture ends. Only cards crossing the viewport and the Browse header animate. Repeated D-pad presses continue from the current visual position. WebView’s reduced-motion preference disables the glide. The script updates the document scroll position after a pause, before a click or page scroll, or when more rows are needed.
 - `ds-tv-playback-state.js`: tracks playback per page and player so only a video that has played can trigger automatic fullscreen exit.
 - `ds-tv-focus.js`: focus styling and initial tab order.

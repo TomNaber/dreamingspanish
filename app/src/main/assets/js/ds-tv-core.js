@@ -5,7 +5,9 @@
   const styleId = 'ds-tv-desktop-viewport';
   let s = document.getElementById(styleId);
   if (!s) { s = document.createElement('style'); s.id = styleId; document.head.appendChild(s); }
-  s.textContent = 'html,body{overflow-x:hidden!important;} body{touch-action:manipulation!important;}'
+  // overflow-x:hidden on body also enables vertical scrolling there. During
+  // an Up glide that extra scrollbar steals 6px from the grid and rewraps titles.
+  s.textContent = 'html{overflow-x:hidden!important;} body{overflow-x:clip!important;touch-action:manipulation!important;}'
     // Google blocks embedded sign-in. Hide the divider and its adjacent Google button.
     + '.ds-sign-in-modal__divider,.ds-sign-in-modal__divider + button{display:none!important;}'
     + '.ds-sign-up-modal__divider,.ds-sign-up-modal__divider + button{display:none!important;}'
@@ -17,14 +19,25 @@
     + '.ds-watch-page .ds-youtube-player{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;background:#000!important;}'
     + '.ds-watch-page .embed-responsive.__ds-tv-has-player .ds-video-section__default{display:none!important;}'
     + `
-      /* Browse has a leading spacer and four cards per row. Keep ten rows
-         ready for the remote. Let WebView skip the last distant rows until
-         approached, using the first row's typical height as an estimate. */
-      @supports (contain-intrinsic-height: auto 257px) {
+      /* Reserve four title lines without clipping longer titles. The virtual
+         list estimates 240px plus the row gap. Account for the extra height
+         in that gap so replacing offscreen rows doesn't shift the grid. */
+      .ds-browse-page__videos {
+        --ds-tv-card-height:275px;
+        --ds-tv-extra:calc(var(--ds-tv-card-height) - 240px);
+        --video-grid-row-gap:calc(21px + var(--ds-tv-extra));
+        padding-bottom:var(--ds-tv-extra);
+      }
+      .ds-browse-page__videos [data-testid="watch-video-card"] {
+        min-height:var(--ds-tv-card-height);
+        margin-bottom:calc(-1 * var(--ds-tv-extra));
+      }
+      /* After the leading spacer keep the first ten rows ready. */
+      @supports (contain-intrinsic-height: auto 275px) {
         .ds-browse-page__videos > div > div > div:nth-child(n+12):nth-last-child(-n+14)
           > div > [data-testid="watch-video-card"]:not(:hover,:focus-within) {
           content-visibility:auto;
-          contain-intrinsic-height:auto 257px;
+          contain-intrinsic-height:auto var(--ds-tv-card-height);
         }
       }
       /* The site uses animated WebP images, which cannot be paused like video. */
@@ -472,6 +485,11 @@
   }
 
   window.__dsTvSpatialNavigate = function (direction, held) {
+    // Android may repeat a single physical press. Only suppress repeats on
+    // Browse cards, before touching the in-progress animation.
+    const vertical = direction === 'up' || direction === 'down';
+    const inGrid = vertical && window.__dsTvSelected?.closest?.('.ds-browse-page__videos');
+    if (held > 0 && inGrid && !window.__dsTvOpenPopup()) return '';
     const carry = window.__dsTvScroll?.stopMotion();
     const interactive = 'a[href],button,[role="button"],[onclick],input:not([type="hidden"]),textarea,select,video,[tabindex]:not([tabindex="-1"])';
     // After a click, MainActivity asks for the nearest popup item. If that click focused a text
@@ -571,7 +589,7 @@
     const selected = window.__dsTvSelected;
     // Keep focus on the next row in the same key action. A delayed "nearest"
     // callback can otherwise undo a later key while the WebView is busy.
-    if (!popupRoot && (direction === 'up' || direction === 'down') &&
+    if (!popupRoot && vertical &&
         selected && allVideos.includes(selected) && isVisible(selected)) {
       const sign = direction === 'down' ? 1 : -1;
       const from = rect(selected);
@@ -589,7 +607,7 @@
         if (dx < 1) break;
       }
       if (neighbor) {
-        if (!fullyVisible(neighbor)) {
+        if (inGrid || !fullyVisible(neighbor)) {
           const delta = rect(neighbor).top - from.top;
           if (window.__dsTvScroll) window.__dsTvScroll.move(neighbor, delta, allVideos, rect, carry);
           else window.scrollBy({ top: delta, behavior: 'instant' });

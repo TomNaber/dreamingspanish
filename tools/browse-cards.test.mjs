@@ -122,6 +122,38 @@ test('horizontal movement measures only the selected card and its neighbor', () 
   assert.equal(window.__dsTvSelected, cards[2], 'a different row must fall back to spatial navigation');
 });
 
+test('one vertical press moves the grid by exactly one row, even when both rows fit', () => {
+  const { window, cards } = fixture(false, 20);
+  const grid = {};
+  const deltas = [];
+  let scroll = 0;
+  for (const card of cards) {
+    const closest = card.closest;
+    card.closest = selector => selector === '.ds-browse-page__videos' ? grid : closest(selector);
+    const rect = card.getBoundingClientRect;
+    card.getBoundingClientRect = () => {
+      const r = rect();
+      return { ...r, top: r.top - scroll, bottom: r.bottom - scroll };
+    };
+  }
+  window.__dsTvScroll = {
+    stopMotion() { return 0; },
+    move(card, delta) { deltas.push(delta); scroll += delta; },
+  };
+  window.__dsTvSelected = cards[1];
+  window.__dsTvSpatialNavigate('down', 0);
+  assert.equal(window.__dsTvSelected, cards[5]);
+  window.__dsTvSpatialNavigate('down', 450);
+  window.__dsTvSpatialNavigate('down', 550);
+  assert.equal(window.__dsTvSelected, cards[5]);
+  window.__dsTvSpatialNavigate('down', 0);
+  assert.equal(window.__dsTvSelected, cards[9]);
+  window.__dsTvSpatialNavigate('up', 0);
+  window.__dsTvSpatialNavigate('up', 400);
+  assert.equal(window.__dsTvSelected, cards[5]);
+  assert.deepEqual(deltas, [250, 250, -250]);
+});
+
 test('rapid vertical keys preserve the column and never depend on a delayed refocus', () => {
   const { window, cards } = fixture(false, 40);
   let scroll = 0;

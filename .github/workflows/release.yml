@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   release:
+    if: github.event.deleted == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +61,8 @@ jobs:
       # The runner's temporary debug key cannot sign an update for existing TVs.
       # Attach the APK signed with the original key before publishing the draft.
       - name: Draft GitHub Release
+        # Moving an existing tag should leave its published release intact.
+        if: github.event.created
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.ref_name }}

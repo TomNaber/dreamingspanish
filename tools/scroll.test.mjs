@@ -8,7 +8,7 @@ const script = readFileSync(new URL('../app/src/main/assets/js/ds-tv-scroll.js',
 function gridAt(scrollY = 0, supported = true, motion = false, size = 20) {
   const timers = new Map(), events = {}, scrolls = [];
   const frames = new Map(), animations = [];
-  let nextFrame = 0;
+  let nextFrame = 0, now = 0;
   function animate(keys, options) {
     const animation = {
       element: this, keys, options,
@@ -19,6 +19,7 @@ function gridAt(scrollY = 0, supported = true, motion = false, size = 20) {
     return animation;
   }
   const window = {
+    performance: { now: () => now },
     matchMedia: () => ({ matches: !motion }),
     scrollY, addEventListener(name, callback) { events[name] = callback; },
     scrollBy({ top, behavior }) {
@@ -53,7 +54,8 @@ function gridAt(scrollY = 0, supported = true, motion = false, size = 20) {
         card => ({ top: card.top, bottom: card.top + 240 }), carry);
     },
     frames, animations, cards,
-    paint() {
+    paint(delay = 0) {
+      now += delay;
       for (const [id, fn] of frames) { frames.delete(id); fn(); }
     },
     defer: window.__dsTvScroll.defer,
@@ -61,6 +63,18 @@ function gridAt(scrollY = 0, supported = true, motion = false, size = 20) {
     cell: cards[6].parentElement,
   };
 }
+
+test('a late frame cannot replay a row that has already settled', () => {
+  const g = gridAt(0, true, true);
+  g.move(260);
+  g.paint(300);
+  assert.equal(g.animations.length, 0);
+  assert.equal(g.cell.style.translate, '0 -260px');
+  g.move(260);
+  g.paint(40);
+  assert.equal(g.animations[0].startTime, 300);
+  assert.equal(g.animations[0].keys[0].transform, 'translate3d(0,260px,0)');
+});
 
 test('a large grid moves nearby rows and leaves distant wrappers untouched', () => {
   const g = gridAt(0, true, true, 92);

@@ -24,20 +24,30 @@
     const shift = distance + carry;
     if (Math.abs(shift) < 0.5) return;
     const step = { distance: shift, animations: [] };
+    const duration = carry ? 135 : 205;
+    const started = window.performance.now();
     motion = step;
     // Apply the visual offset just before paint. Focus, hit testing and the
     // site's row measurements all use the settled positions.
     step.frame = requestAnimationFrame(() => {
       step.frame = null;
+      // Rebuilding virtual rows can block the main thread past the entire
+      // glide. Never replay a stale row offset after the new row is visible.
+      if (window.performance.now() - started >= duration) {
+        motion = null;
+        return;
+      }
       const frames = [
         { transform: 'translate3d(0,' + shift + 'px,0)' },
         { transform: 'translate3d(0,0,0)' },
       ];
-      const timing = { duration: carry ? 135 : 205, easing: 'cubic-bezier(.27,.1,.25,1)' };
+      const timing = { duration, easing: 'cubic-bezier(.27,.1,.25,1)' };
       for (const el of elements) {
         if (!el.isConnected) continue;
         if (originals.has(el)) el.style.willChange = 'transform';
-        step.animations.push(el.animate(frames, timing));
+        const animation = el.animate(frames, timing);
+        animation.startTime = started;
+        step.animations.push(animation);
       }
       if (!step.animations.length) motion = null;
       else step.animations[0].onfinish = () => { if (motion === step) motion = null; };

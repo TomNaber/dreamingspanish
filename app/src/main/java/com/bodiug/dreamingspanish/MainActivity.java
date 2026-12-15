@@ -324,7 +324,7 @@ public class MainActivity extends Activity {
         }
 
         if (isConfirmKey(keyCode) && event.getRepeatCount() > 0) return true;
-        long heldMillis = event.getRepeatCount() == 0 ? 0 : event.getEventTime() - event.getDownTime();
+        long heldMillis = event.getRepeatCount() == 0 ? 0 : Math.max(1, event.getEventTime() - event.getDownTime());
         if (mouseMode) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 moveMouse(-1, 0);
@@ -352,10 +352,10 @@ public class MainActivity extends Activity {
             navigateToElement("right", heldMillis);
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            navigateToElement("up");
+            navigateToElement("up", heldMillis);
             return true;
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            navigateToElement("down");
+            navigateToElement("down", heldMillis);
             return true;
         } else if (isConfirmKey(keyCode)) {
             clickSelectedElement();
