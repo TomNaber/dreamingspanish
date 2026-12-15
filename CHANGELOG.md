@@ -1,5 +1,12 @@
 # Changelog
 
+## R3
+
+- **Cancel the next video with the remote.** When the autoplay countdown appears, the app highlights Cancel, including in fullscreen. Press **OK** or **Back** to stop the countdown. Autoplay stays enabled for later videos.
+- **Keep one focus ring on the card.** Opening a video no longer briefly outlines its title inside the selected card.
+
+Install `Dreaming-Spanish-TV-R3.apk` over R1 or R2 to keep your login and settings. R3 uses the same debug signing certificate as both earlier releases.
+
 ## R2
 
 R2 fixes a blank screen on startup and makes Browse quicker to navigate with a TV remote.

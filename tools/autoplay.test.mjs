@@ -30,7 +30,7 @@ function fixture() {
   });
   vm.runInContext(script, context);
   return {
-    storage, intervals, location,
+    storage, intervals, location, window: context.window,
     get scans() { return scans; },
     get writes() { return writes; },
     unmount() { labels.length = 0; controls.clear(); },
@@ -57,6 +57,23 @@ function fixture() {
     },
   };
 }
+
+test('a late countdown gets focus on the next watch check without changing the autoplay setting', () => {
+  const f = fixture();
+  f.apply(true);
+  const control = f.mount('Autoplay', true);
+  let checks = 0;
+  f.window.__dsTvOverlay = { countdown(direction) {
+    assert.equal(direction, undefined);
+    checks++;
+  } };
+  f.tick();
+  f.location.pathname = '/spanish/browse';
+  f.tick();
+  assert.equal(checks, 1);
+  assert.equal(control.clicks, 0);
+  assert.equal(f.storage.has('autoplay'), false);
+});
 
 test('menu choice is saved in a clean session before a player exists', () => {
   const f = fixture();

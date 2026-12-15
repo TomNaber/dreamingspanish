@@ -78,6 +78,21 @@ for (const legacy of [false, true]) {
   });
 }
 
+test('activating a video keeps focus on its card and sends only the click to the title', () => {
+  const f = fixture();
+  const card = f.cards[0];
+  const title = f.window.__dsTvBrowseCards.link(card);
+  const focus = [];
+  card.focus = () => focus.push('card');
+  title.focus = () => focus.push('title');
+  f.window.__dsTvSelected = card;
+  f.window.__dsTvSelectedElementAction('focus');
+  f.window.__dsTvSelectedElementAction('click');
+  assert.deepEqual(focus, ['card', 'card']);
+  assert.equal(f.window.__dsTvDialogOpener, card);
+  assert.deepEqual(f.clicks, [0]);
+});
+
 test('returning to the same filtered page restores the opened card only once', () => {
   const { window, cards } = fixture();
   window.location = { pathname: '/spanish/browse', href: 'https://app.dreaming.com/spanish/browse?level=intermediate' };

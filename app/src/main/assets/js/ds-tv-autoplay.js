@@ -21,6 +21,8 @@ window.__dsTvApplyAutoplay = function (enabled) {
   };
   const apply = () => {
     if (!location.pathname.includes('/watch')) return;
+    // Reuse the watch-page check to focus Cancel as soon as the timer appears.
+    window.__dsTvOverlay?.countdown();
     if (!control || !document.contains(control)) control = findControl();
     // A real click updates both React state and the website's saved preference.
     if (control && !control.disabled && checked(control) !== null && checked(control) !== enabled) control.click();

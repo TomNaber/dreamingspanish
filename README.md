@@ -22,9 +22,9 @@ This app was built with AI assistance.
 The source code is available under the [MIT License](LICENSE). This license does
 not grant rights to Dreaming Spanish's content, branding, or service.
 
-## [R2 release highlights](CHANGELOG.md#r2)
+## [R3 release highlights](CHANGELOG.md#r3)
 
-R2 fixes a blank screen on startup, remembers your Browse filters and sort order, and loads thumbnails earlier. D-pad navigation keeps your place as you scroll between rows.
+Press **OK** or **Back** during the autoplay countdown to cancel the next video. Opening a video now keeps a single focus ring around its card.
 
 ## Features
 
@@ -68,6 +68,7 @@ On browse pages, the app prefers selecting video cards and avoids most surroundi
 - Press `Left` or `Right` to rewind or advance 10 seconds, even when controls are hidden. Hold for repeated skips. After two seconds, each skip increases to 30 seconds.
 - Press `Up` to reach the buttons, then `Left` or `Right` to choose Play/Pause, Quality or Fullscreen. Press `OK` to activate the button, or `Down` to return to the timeline.
 - Press `Back` to close Quality, hide the controls, then leave fullscreen on successive presses.
+- When the next-video countdown appears, Cancel is selected automatically. Press `OK` or `Back` to stop this countdown. Autoplay stays enabled for later videos.
 
 Controls hide after five seconds of inactivity during playback. They stay visible while paused or choosing quality. Seeking becomes available when the player reports its position and duration.
 
@@ -163,13 +164,13 @@ behavior regression tests, builds the debug APK, and runs Android Lint.
 This fork releases from `main` using tags `R1`, `R2`, and so on. Increment
 `versionCode` in `app/build.gradle`, set `versionName` to the tag, and add a
 matching section to [CHANGELOG.md](CHANGELOG.md). Push the release commit to
-`main` before pushing its tag. For example, for the next release after R2:
+`main` before pushing its tag. For example, for the next release after R3:
 
 ```sh
 git switch main
 git push origin main
-git tag -a R3 -m "R3"
-git push origin R3
+git tag -a R4 -m "R4"
+git push origin R4
 ```
 
 The release workflow verifies the tagged commit belongs to `main`, runs the
@@ -178,7 +179,7 @@ changelog notes. GitHub runners generate temporary debug keys, so their APKs
 cannot update existing installations. Build the tagged commit locally with
 the original debug keystore using `./gradlew assembleDebug`. Verify that
 `apksigner verify --print-certs` reports the same certificate SHA-256 digest
-as the previous published APK. Attach the APK as `Dreaming-Spanish-TV-R3.apk`
+as the previous published APK. Attach the APK as `Dreaming-Spanish-TV-R4.apk`
 for the example above, then publish the draft.
 
 ## Development Notes

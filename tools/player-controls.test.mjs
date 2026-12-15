@@ -51,6 +51,20 @@ test('both navigation modes return the native fullscreen marker', () => {
   assert.deepEqual(f.calls, []);
 });
 
+test('pointer clicks on Cancel reach the countdown without toggling playback', () => {
+  const f = actionFixture();
+  const commands = [];
+  f.window.__dsTvOverlay = {
+    countdown(direction) { commands.push(direction); return true; },
+    key() { assert.fail('Unexpected playback action'); },
+  };
+  f.target.closest = selector => selector.includes('.ds-video-overlay__playing-next') ||
+    selector.includes('.embed-responsive') ? f.target : null;
+  f.window.__dsTvPointerAction(50, 50, 1280, 720, 'click');
+  assert.deepEqual(commands, ['ok']);
+  assert.deepEqual(f.calls, []);
+});
+
 test('video activation includes its destination for scoped automatic fullscreen', () => {
   const f = actionFixture(undefined);
   f.target.matches = () => true;
@@ -66,6 +80,7 @@ const overlay = readFileSync(new URL('../app/src/main/assets/js/ds-tv-overlay.js
 
 function overlayFixture() {
   const timers = new Map();
+  let cancel;
   let time = 40, paused = false, now = 0, menu = false;
   const element = () => ({
     classList: new Set(), setAttribute() {}, focus() {}, blur() {},
@@ -83,23 +98,80 @@ function overlayFixture() {
   };
   const window = {
     __dsTvOpenPopup: () => menu,
+    __dsTvVisible: el => el.isConnected && !el.hidden,
     __dsTvProgress: () => ({ time, duration: 300, paused }),
     __dsTvSeek: value => { time = value; return true; },
     __dsTvSetPlayback: () => { paused = !paused; window.__dsTvOverlay.refresh(); },
   };
+  const document = {
+    querySelector: selector => selector === '.ds-watch-page .ds-video-overlay__playing-next [data-overlay-action]'
+      ? cancel : panel,
+  };
   vm.runInNewContext(overlay, {
-    window, location: { pathname: '/watch' }, document: { querySelector: () => panel },
+    window, location: { pathname: '/watch' }, document,
     Date: { now: () => now },
     setTimeout(fn, delay) { timers.set(fn, delay); return fn; }, clearTimeout(fn) { timers.delete(fn); },
   });
   return {
     window, panel, buttons, classes, bar, feedback, key: window.__dsTvOverlay.key,
+    mountCancel() {
+      cancel = Object.assign(element(), {
+        isConnected: true, clicks: 0,
+        click() { this.clicks++; this.isConnected = false; cancel = null; },
+      });
+      cancel.classList.remove = cancel.classList.delete;
+      return cancel;
+    },
     get time() { return time; }, get paused() { return paused; },
     advance(ms) { now += ms; },
     openMenu() { menu = true; window.__dsTvOverlay.show(panel); },
     idle() { for (const [fn, delay] of timers) if (delay === 5000) fn(); },
   };
 }
+
+test('countdown takes focus from the timeline and OK cancels once without seeking or replaying', () => {
+  const f = overlayFixture();
+  f.key('ok');
+  const cancel = f.mountCancel();
+  assert(f.window.__dsTvOverlay.countdown());
+  assert.equal(f.window.__dsTvSelected, cancel);
+  assert(!f.window.__dsTvOverlay.visible());
+  for (const direction of ['left', 'up', 'right', 'down']) assert(f.key(direction));
+  assert.equal(f.time, 40);
+  assert.equal(cancel.clicks, 0);
+  assert(f.key('ok'));
+  assert.equal(cancel.clicks, 1);
+  assert.equal(f.window.__dsTvSelected, null);
+  assert(!f.paused);
+  f.key('right');
+  assert.equal(f.time, 50);
+});
+
+test('Back cancels an arriving countdown even before the next autoplay check', () => {
+  const f = overlayFixture();
+  const cancel = f.mountCancel();
+  vm.runInNewContext(section('  window.__dsTvCloseOpenPopup =', '  window.__dsTvHideVisiblePlayerControls ='), {
+    window: f.window, document: {},
+  });
+  assert(f.window.__dsTvCloseOpenPopup());
+  assert.equal(cancel.clicks, 1);
+  assert(!f.window.__dsTvCloseOpenPopup());
+});
+
+test('a hidden or disabled countdown and an open menu do not intercept remote input', () => {
+  const f = overlayFixture();
+  const cancel = f.mountCancel();
+  cancel.hidden = true;
+  f.key('left');
+  assert.equal(f.time, 30);
+  cancel.hidden = false;
+  cancel.disabled = true;
+  assert(!f.window.__dsTvOverlay.countdown());
+  cancel.disabled = false;
+  f.openMenu();
+  assert(!f.key('ok'));
+  assert.equal(cancel.clicks, 0);
+});
 
 test('idle timeout hides controls even while a player button remains selected', () => {
   const f = overlayFixture();

@@ -68,8 +68,25 @@
     target.focus({ preventScroll: true });
   }
 
+  // The site's countdown can mount after playback ends, even after the
+  // fullscreen player has gone away. Only its own action cancels this one
+  // transition without changing the saved Autoplay switch.
+  function countdown(direction) {
+    const cancel = document.querySelector('.ds-watch-page .ds-video-overlay__playing-next [data-overlay-action]');
+    if (!cancel || cancel.disabled || !window.__dsTvVisible(cancel) || window.__dsTvOpenPopup()) return false;
+    if (panel) hide();
+    select(cancel);
+    if (direction === 'ok' || direction === 'back') {
+      cancel.classList.remove('__ds-tv-selected');
+      window.__dsTvSelected = null;
+      cancel.click();
+    }
+    return true;
+  }
+
   function key(direction, held = 0) {
     if (!location.pathname.includes('/watch')) return false;
+    if (countdown(direction)) return true;
     const controls = document.querySelector('.ds-watch-page .ds-tv-player-controls');
     if (!controls || window.__dsTvOpenPopup()) return false;
     const current = window.__dsTvSelected;
@@ -112,5 +129,5 @@
   }
 
   window.__dsTvOverlay?.hide();
-  window.__dsTvOverlay = { key, show, hide, refresh, visible, select };
+  window.__dsTvOverlay = { key, show, hide, refresh, visible, select, countdown };
 })();

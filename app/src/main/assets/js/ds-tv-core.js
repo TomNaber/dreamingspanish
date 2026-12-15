@@ -58,6 +58,7 @@
     + 'html.__ds-tv-fullscreen .ds-top-navbar,html.__ds-tv-fullscreen .ds-sidebar-area,html.__ds-tv-fullscreen .ds-video-section__information,html.__ds-tv-fullscreen .ds-playlist-section{display:none!important;}'
     + 'html.__ds-tv-fullscreen .ds-watch-page,html.__ds-tv-fullscreen .ds-watch-page__sections,html.__ds-tv-fullscreen .ds-video-section,html.__ds-tv-fullscreen .ds-video-section__card-video,html.__ds-tv-fullscreen .ds-video-section__embed,html.__ds-tv-fullscreen .embed-responsive,html.__ds-tv-fullscreen .ds-youtube-player{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;margin:0!important;padding:0!important;background:#000!important;z-index:2147483000!important;}'
     + 'html.__ds-tv-fullscreen .ds-video-section__default,html.__ds-tv-fullscreen .ds-video-overlay{display:none!important;}'
+    + 'html.__ds-tv-fullscreen .ds-video-overlay:has(.ds-video-overlay__playing-next){display:flex!important;z-index:2147483004!important;}'
     + 'html.__ds-tv-fullscreen .ds-shaka-player,html.__ds-tv-fullscreen iframe,html.__ds-tv-fullscreen video{position:absolute!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;object-fit:contain!important;background:#000!important;}'
     + 'html.__ds-tv-fullscreen .shaka-controls-container{z-index:2147483001!important;}'
     + '.ds-watch-page .ds-playlist-section,.ds-watch-page .ds-video-section__card-comments,.ds-watch-page .ds-video-section__comments-mobile,.ds-watch-page .ds-video-section__actions,.ds-watch-page .ds-video-section__share-button,.ds-watch-page .ds-video-section__download,.ds-watch-page [class*=comments]{display:none!important;}'
@@ -255,6 +256,8 @@
     if (!el) return;
     window.__dsTvPointerX = x;
     window.__dsTvPointerY = y;
+    if (action === 'click' && el.closest?.('.ds-video-overlay__playing-next [data-overlay-action]') &&
+        window.__dsTvOverlay?.countdown('ok')) return '';
     const bar = el.closest?.('.ds-tv-timeline');
     if (bar && action === 'click') {
       const track = bar.querySelector('i').getBoundingClientRect();
@@ -263,7 +266,7 @@
       return '';
     }
     if (action === 'click' && el.closest?.('.ds-watch-page .embed-responsive') &&
-        !el.closest('.ds-tv-player-controls,.ds-tv-player-quality-menu')) {
+        !el.closest('.ds-tv-player-controls,.ds-tv-player-quality-menu,.ds-video-overlay')) {
       window.__dsTvOverlay.key('ok');
       return '';
     }
@@ -326,12 +329,14 @@
     const label = ((target.getAttribute && target.getAttribute('aria-label')) || target.title || target.innerText || target.textContent || '').trim();
     const fullscreenButton = playerAction === 'fullscreen' || !!(target.closest && target.closest('.shaka-fullscreen-button')) || /\b(full screen|fullscreen)\b/i.test(label);
     const playPauseButton = !target.href && (playerAction === 'play-pause' || playerAction === 'play' || playerAction === 'pause' || !!(target.closest && target.closest('.shaka-play-button')) || /\b(play|pause)\b/i.test(label));
-    target.focus && target.focus({ preventScroll: true });
+    // Dispatch to the site's link, but keep the one focus ring on the card.
+    const focusTarget = videoCard ? card : target;
+    focusTarget.focus?.({ preventScroll: true });
     if (action === 'click') {
       if (videoCard && window.location?.pathname === '/spanish/browse') {
         window.__dsTvReturnCard = { page: window.location.href, href: target.href };
       }
-      if (!isPopupItem) window.__dsTvDialogOpener = target;
+      if (!isPopupItem) window.__dsTvDialogOpener = focusTarget;
       if (isPopupItem && target.getAttribute?.('aria-label') === 'Close modal') {
         window.__dsTvCloseOpenPopup();
         return '';
@@ -351,7 +356,7 @@
         ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach((type) => target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: window.__dsTvPointerX || 0, clientY: window.__dsTvPointerY || 0, view: window })));
       }
     }
-    const r = target.getBoundingClientRect();
+    const r = focusTarget.getBoundingClientRect();
     const videoUrl = videoCard ? (target.href || target.querySelector('a[href]')?.href || '') : '';
     return (fullscreenButton && action === 'click' ? 'FULLSCREEN|' : '') + (videoCard && action === 'click' ? 'VIDEO_CARD|' + encodeURIComponent(videoUrl) + '|' : '') + Math.round(r.left + r.width / 2) + ',' + Math.round(r.top + r.height / 2) + ',' + innerWidth + ',' + innerHeight;
   };
@@ -377,6 +382,7 @@
   window.__dsTvCloseOpenPopup = function () {
     const popup = window.__dsTvOpenPopup();
     if (!popup) {
+      if (window.__dsTvOverlay?.countdown?.('back')) return true;
       // An empty language list can own focus without having a visible box.
       const list = document.activeElement;
       if (!list?.matches?.('[role="listbox"][data-empty="true"]')) return false;
@@ -502,6 +508,12 @@
           scale: none !important;
           transition: none !important;
           box-shadow: 0 0 0 2px white !important;
+        }
+        /* WebView can focus the nested link when a new page becomes visible. */
+        :is(${window.__dsTvBrowseCards.selector}).__ds-tv-selected
+          :is(a[data-testid="video-card-title"],a[href*="/watch"]):focus {
+          outline: none !important;
+          box-shadow: none !important;
         }
       `;
       document.head.appendChild(ss);
