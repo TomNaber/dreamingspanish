@@ -10,7 +10,7 @@ android {
         applicationId "com.bodiug.dreamingspanish"
         minSdk 26
         targetSdk 37
-        versionCode 8
-        versionName "R1"
+        versionCode 9
+        versionName "R2"
     }
 }

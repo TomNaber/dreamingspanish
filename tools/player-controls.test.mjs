@@ -251,3 +251,31 @@ test('Shaka quality abandons a previous page and superseded requests', () => {
   f.flush();
   assert.equal(f.scans, 12);
 });
+
+test('Back from Quality restores its button even without an embed wrapper', () => {
+  let focused, shown;
+  const toggle = {
+    classList: { add() {} },
+    focus() { focused = this; },
+    getBoundingClientRect: () => ({ left: 20, top: 10, width: 40, height: 20 }),
+  };
+  const controls = { querySelector: selector => selector.includes('"quality"') ? toggle : null };
+  const popup = {
+    classList: new Set(['show', 'ds-tv-player-quality-menu']),
+    parentElement: { querySelector: selector => selector.includes('.ds-tv-player-controls') ? controls : null },
+  };
+  popup.classList.remove = popup.classList.delete;
+  popup.classList.contains = popup.classList.has;
+  const window = {
+    __dsTvOpenPopup: () => popup,
+    __dsTvOverlay: { show: panel => { shown = panel; } },
+  };
+  vm.runInNewContext(section('  window.__dsTvCloseOpenPopup =', '  window.__dsTvHideVisiblePlayerControls ='), {
+    window, document: { contains: () => true, querySelectorAll: () => [] },
+  });
+  assert.equal(window.__dsTvCloseOpenPopup(), true);
+  assert(!popup.classList.has('show'));
+  assert.equal(window.__dsTvSelected, toggle);
+  assert.equal(focused, toggle);
+  assert.equal(shown, controls);
+});

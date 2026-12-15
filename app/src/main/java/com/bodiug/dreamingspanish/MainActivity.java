@@ -34,8 +34,7 @@ import org.json.JSONException;
 import org.json.JSONTokener;
 
 public class MainActivity extends Activity {
-    private static final String START_URL =
-            "https://app.dreaming.com/spanish/browse?sort=easy&hide-watched=true";
+    private static final String PREF_BROWSE_PAGE = "browse_page";
     private static final int SCROLL_STEP_DP = 170;
     private static final int MOUSE_STEP_DP = 34;
     private static final long CURSOR_IDLE_TIMEOUT_MS = 3000;
@@ -173,10 +172,8 @@ public class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBackAction);
         }
 
-        if (savedInstanceState == null) {
-            webView.loadUrl(START_URL);
-        } else {
-            webView.restoreState(savedInstanceState);
+        if (savedInstanceState == null || webView.restoreState(savedInstanceState) == null) {
+            webView.loadUrl(startPage());
         }
     }
 
@@ -226,32 +223,32 @@ public class MainActivity extends Activity {
         if (fullScreenView != null) {
             exitFullScreenVideo();
         } else if (webView != null && canReturnToBrowse()) {
-            // The site pushes watch routes from synthetic remote clicks. WebView.goBack()
+            // The site pushes routes from synthetic remote clicks. WebView.goBack()
             // may skip a gesture-less history entry, even with Browse immediately behind it.
-            webView.evaluateJavascript("window.history.back();", null);
+            webView.evaluateJavascript("window.__dsTvSelected?.classList.remove('__ds-tv-selected');"
+                    + "window.__dsTvSelected = null; window.history.back();", null);
         } else if (webView != null && !isStartPage(webView.getUrl())) {
             pageGeneration++;
-            webView.loadUrl(START_URL);
+            webView.loadUrl(startPage());
         } else {
             finish();
         }
     }
 
-    // Only follow history for a video opened from this app's browse page.
-    // Other pages retain the TV shortcut back to the start screen.
     private boolean canReturnToBrowse() {
-        String current = webView.getUrl();
-        if (current == null || !"/spanish/watch".equals(Uri.parse(current).getPath())) return false;
         WebBackForwardList history = webView.copyBackForwardList();
         int index = history.getCurrentIndex();
-        if (index < 1) return false;
-        Uri previous = Uri.parse(history.getItemAtIndex(index - 1).getUrl());
-        return "https".equals(previous.getScheme()) && "app.dreaming.com".equals(previous.getAuthority())
-                && "/spanish/browse".equals(previous.getPath());
+        return index > 0 && BrowsePage.canReturn(webView.getUrl(),
+                history.getItemAtIndex(index - 1).getUrl(), startPage());
+    }
+
+    private String startPage() {
+        String page = BrowsePage.fromUrl(preferences.getString(PREF_BROWSE_PAGE, null));
+        return page != null ? page : BrowsePage.DEFAULT;
     }
 
     private boolean isStartPage(String url) {
-        return url != null && START_URL.equals(
+        return url != null && startPage().equals(
                 Uri.parse(url).buildUpon().fragment(null).build().toString());
     }
 
@@ -402,6 +399,7 @@ public class MainActivity extends Activity {
     }
 
     private void resetSession() {
+        preferences.edit().remove(PREF_BROWSE_PAGE).apply();
         pageGeneration++;
         cancelAutoFullscreen();
         webView.evaluateJavascript(tvWebScripts.clearStorageCall(), null);
@@ -413,7 +411,7 @@ public class MainActivity extends Activity {
         cookieManager.removeAllCookies(value -> {
             if (destroyed) return;
             cookieManager.flush();
-            webView.loadUrl(START_URL);
+            webView.loadUrl(BrowsePage.DEFAULT);
         });
     }
 
@@ -477,6 +475,10 @@ public class MainActivity extends Activity {
 
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                String browse = BrowsePage.fromUrl(url);
+                if (browse != null && !browse.equals(startPage())) {
+                    preferences.edit().putString(PREF_BROWSE_PAGE, browse).apply();
+                }
                 if (url != null && !url.equals(currentPage)) {
                     pageChanged(url);
                     // Client-side routes invalidate the click callback without reloading the WebView.
@@ -505,7 +507,7 @@ public class MainActivity extends Activity {
                     webView.evaluateJavascript("window.__dsTvPreview?.mode(" + mouseMode + ");", null);
                     injectTvFocusSupport();
                     injectAutoplaySupport();
-                    navigateToElement("first");
+                    syncSelection();
                     if (fullScreenView == null) {
                         view.setVisibility(View.VISIBLE);
                     }
@@ -709,7 +711,7 @@ public class MainActivity extends Activity {
                 tvFullscreenMode = true;
                 scheduleVideoEndedCheck();
             } else {
-                scheduleAutoFullscreenAttempt(150);
+                scheduleAutoFullscreenAttempt(autoFullscreenRequest.retryDelayMs());
             }
         });
     }
@@ -842,7 +844,8 @@ public class MainActivity extends Activity {
     }
 
     private void scrollBy(int pixels) {
-        webView.evaluateJavascript("window.scrollBy({top:" + pixels + ",left:0,behavior:'smooth'});", null);
+        webView.evaluateJavascript("window.__dsTvScroll?.flush(); window.scrollBy({top:"
+                + pixels + ",left:0,behavior:'smooth'});", null);
     }
 
     private int dpToPx(int dp) {

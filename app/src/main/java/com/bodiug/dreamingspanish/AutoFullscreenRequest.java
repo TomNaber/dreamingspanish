@@ -28,6 +28,11 @@ final class AutoFullscreenRequest {
         return isPending() && attempts++ < 50;
     }
 
+    // Give slower TV players time to buffer without increasing the number of polls.
+    int retryDelayMs() {
+        return attempts <= 10 ? 150 : 400;
+    }
+
     int generation() {
         return generation;
     }

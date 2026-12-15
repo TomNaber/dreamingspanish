@@ -350,3 +350,34 @@ test('Backspace edits text and exits editing on an empty field without closing t
   assert.equal(document.activeElement, dialog);
   assert.equal(window.__dsTvSelected, email);
 });
+
+test('range handles use Up and Down for focus and Left and Right for changes', () => {
+  const handles = [340, 620].map(left => makeElement('handle', { left, top: 200 }));
+  const ctx = setup({ dialog: { items: handles } });
+  ctx.KeyboardEvent = class { constructor(type, options) { this.type = type; this.key = options.key; } };
+  const events = [];
+  for (const handle of handles) {
+    const matches = handle.matches;
+    handle.matches = selector => selector.includes('[role="slider"]') || matches(selector);
+    handle.dispatchEvent = event => { events.push([handle, event.type, event.key]); return false; };
+  }
+  ctx.window.__dsTvSpatialNavigate('first');
+  ctx.window.__dsTvSpatialNavigate('right');
+  assert.equal(ctx.window.__dsTvSelected, handles[0]);
+  ctx.window.__dsTvSpatialNavigate('down');
+  ctx.window.__dsTvSpatialNavigate('left');
+  assert.equal(ctx.window.__dsTvSelected, handles[1]);
+  assert.deepEqual(events, [
+    [handles[0], 'keydown', 'ArrowRight'], [handles[0], 'keyup', 'ArrowRight'],
+    [handles[1], 'keydown', 'ArrowLeft'], [handles[1], 'keyup', 'ArrowLeft'],
+  ]);
+});
+
+test('after a page scroll, the next arrow restores visible card focus in the same column', () => {
+  const cards = [[500, -1800], [300, 225], [500, 225]].map(([left, top], index) =>
+    makeElement('card' + index, { tag: 'A', left, top, width: 185, height: 200, roots: ['card'] }));
+  const { window } = setup({ cards });
+  window.__dsTvSelected = cards[0];
+  window.__dsTvSpatialNavigate('up');
+  assert.equal(window.__dsTvSelected, cards[2]);
+});

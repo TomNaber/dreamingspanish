@@ -17,6 +17,16 @@
     + '.ds-watch-page .ds-youtube-player{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;background:#000!important;}'
     + '.ds-watch-page .embed-responsive.__ds-tv-has-player .ds-video-section__default{display:none!important;}'
     + `
+      /* Browse has a leading spacer and four cards per row. Keep ten rows
+         ready for the remote. Let WebView skip the last distant rows until
+         approached, using the first row's typical height as an estimate. */
+      @supports (contain-intrinsic-height: auto 257px) {
+        .ds-browse-page__videos > div > div > div:nth-child(n+12):nth-last-child(-n+14)
+          > div > [data-testid="watch-video-card"]:not(:hover,:focus-within) {
+          content-visibility:auto;
+          contain-intrinsic-height:auto 257px;
+        }
+      }
       /* The site uses animated WebP images, which cannot be paused like video. */
       :is(.ds-browse-videos__video,.ds-browse-searched-videos__video,[data-testid="watch-video-card"]):not(.__ds-tv-preview)
         :is(.ds-video-thumbnail__preview,[data-testid="video-preview"]) {display:none!important;}
@@ -26,6 +36,11 @@
         background:linear-gradient(transparent,rgba(0,0,0,.92)); color:white; box-sizing:border-box;
         font:600 18px system-ui,sans-serif; font-variant-numeric:tabular-nums;
       }
+      html.__ds-tv-fullscreen .ds-watch-page :is(.ds-tv-player-controls,.ds-tv-player-quality-menu) {
+        position:fixed!important;
+      }
+      html.__ds-tv-fullscreen .ds-watch-page .ds-tv-player-controls {bottom:4vh!important;}
+      html.__ds-tv-fullscreen .ds-watch-page .ds-tv-player-quality-menu {bottom:calc(140px + 4vh)!important;}
       .ds-watch-page .ds-tv-player-controls.__ds-tv-reveal {display:flex!important;}
       .ds-tv-player-controls button:first-child {margin-right:auto;}
       .ds-tv-timeline {display:flex; align-items:center; gap:16px; height:40px; flex:0 0 100%; padding:0 8px; box-sizing:border-box;}
@@ -295,7 +310,10 @@
 
   window.__dsTvElementAction = function (base, action) {
     if (!base) return '';
-    if (action === 'click') window.__dsTvPreview?.stop();
+    if (action === 'click') {
+      window.__dsTvScroll?.flush();
+      window.__dsTvPreview?.stop();
+    }
     const isPopupItem = base.closest && base.closest(window.__dsTvPopupSelector);
     const commentsCard = base.closest && base.closest('.ds-video-section__card-comments');
     const card = base.closest && base.closest(window.__dsTvBrowseCards.selector);
@@ -377,10 +395,12 @@
     };
     if (popup.classList.contains('ds-tv-player-quality-menu')) {
       popup.classList.remove('show');
-      const toggle = popup.closest('.embed-responsive')?.querySelector('[data-ds-tv-player-action="quality"]');
+      // The menu and controls are siblings, including on players without an embed wrapper.
+      const controls = popup.parentElement.querySelector(':scope > .ds-tv-player-controls');
+      const toggle = controls?.querySelector('[data-ds-tv-player-action="quality"]');
       document.querySelectorAll('.ds-tv-player-controls.__ds-tv-selection-active').forEach((el) => el.classList.remove('__ds-tv-selection-active'));
       restore(toggle);
-      if (toggle) window.__dsTvRevealPlayerControls?.(toggle);
+      if (toggle) window.__dsTvOverlay.show(controls);
       return true;
     }
     // Filter panels are rendered under body, outside the toolbar that opened them.
@@ -446,6 +466,7 @@
   }
 
   window.__dsTvSpatialNavigate = function (direction, held) {
+    const carry = window.__dsTvScroll?.stopMotion();
     const interactive = 'a[href],button,[role="button"],[onclick],input:not([type="hidden"]),textarea,select,video,[tabindex]:not([tabindex="-1"])';
     // After a click, MainActivity asks for the nearest popup item. If that click focused a text
     // field (e.g. the login email), moving focus away would close the on-screen keyboard.
@@ -517,9 +538,14 @@
     const blockedByMenu = (el) => { const p = center(el); const top = document.elementFromPoint(p.x, p.y); return top && top.closest && top.closest('nav,aside,[role="navigation"],header') && !el.contains(top); };
     const allVideos = window.__dsTvPreview?.cards() || window.__dsTvBrowseCards.all();
     const popupRoot = window.__dsTvOpenPopup(isVisible);
+    // A cold Browse load can render the header seconds before its first row.
+    // Retry an automatic selection only until the viewer moves focus.
+    window.__dsTvWaitingForCards = direction === 'first' && !popupRoot &&
+      !allVideos.length && window.location?.pathname === '/spanish/browse';
     const candidates = window.__dsTvPreview?.candidates() || allVideos;
     const selectCard = (next, point) => {
       if (selected !== next) selected?.classList?.remove('__ds-tv-selected');
+      if (direction === 'left' || direction === 'right') window.__dsTvScroll?.defer();
       window.__dsTvPreview?.focus(next);
       window.__dsTvSelected = next;
       next.classList.add('__ds-tv-selected');
@@ -530,9 +556,39 @@
       window.__dsTvPreferredY = window.__dsTvPointerY = point.y;
       return Math.round(point.x) + ',' + Math.round(point.y) + ',' + innerWidth + ',' + innerHeight;
     };
+    const selected = window.__dsTvSelected;
+    // Keep focus on the next row in the same key action. A delayed "nearest"
+    // callback can otherwise undo a later key while the WebView is busy.
+    if (!popupRoot && (direction === 'up' || direction === 'down') &&
+        selected && allVideos.includes(selected) && isVisible(selected)) {
+      const sign = direction === 'down' ? 1 : -1;
+      const from = rect(selected);
+      const x = center(selected).x;
+      let rowTop, neighbor, distance = Infinity;
+      // Cards are in reading order. Include the row just outside the viewport.
+      for (let i = allVideos.indexOf(selected) + sign; allVideos[i]; i += sign) {
+        const card = allVideos[i];
+        const r = rect(card);
+        if (sign * (r.top - from.top) < 30 || !rendered(card)) continue;
+        if (rowTop === undefined) rowTop = r.top;
+        if (Math.abs(r.top - rowTop) > 30) break;
+        const dx = Math.abs(center(card).x - x);
+        if (dx < distance) { neighbor = card; distance = dx; }
+        if (dx < 1) break;
+      }
+      if (neighbor) {
+        if (!fullyVisible(neighbor)) {
+          const delta = rect(neighbor).top - from.top;
+          if (window.__dsTvScroll) window.__dsTvScroll.move(neighbor, delta, allVideos, rect, carry);
+          else window.scrollBy({ top: delta, behavior: 'instant' });
+          rectangles.delete(neighbor);
+        }
+        return selectCard(neighbor, center(neighbor));
+      }
+    }
+    if (direction === 'up' || direction === 'down') window.__dsTvScroll?.flush();
     // In a regular grid one hit test is enough to find a horizontal neighbor.
     // Fall through at row edges, during scrolling, or when another element overlaps.
-    const selected = window.__dsTvSelected;
     if (!popupRoot && (direction === 'left' || direction === 'right') && selected &&
         candidates.includes(selected) && isVisible(selected)) {
       const from = center(selected);
@@ -624,6 +680,22 @@
     if (direction === 'first') { next = next || popupItems[0] || videoItems[0] || watchItems[0] || pageStart || items[0]; }
     else if (direction === 'nearest' && window.__dsTvPendingElement && document.contains(window.__dsTvPendingElement) && isVisible(window.__dsTvPendingElement)) { next = window.__dsTvPendingElement; window.__dsTvPendingElement = null; }
     else if (popupItems.length) {
+      // Up/Down select the two range handles. Left/Right adjust the active one.
+      if (currentIsPopup && (direction === 'left' || direction === 'right') &&
+          current.matches('[role="slider"],input[type="range"]')) {
+        const key = direction === 'left' ? 'ArrowLeft' : 'ArrowRight';
+        const event = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
+        if (current.dispatchEvent(event) && current.type === 'range') {
+          const old = current.value;
+          if (direction === 'left') current.stepDown(); else current.stepUp();
+          if (old !== current.value) {
+            current.dispatchEvent(new Event('input', { bubbles: true }));
+            current.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+        current.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true }));
+        return '';
+      }
       if (direction === 'left' && popupRoot.classList.contains('ds-tv-player-quality-menu') && currentIsPopup) { window.__dsTvCloseOpenPopup(); return ''; }
       // A menu may open above the trigger. Starting at the nearest item
       // would land on the last action (for example, Mark as watched).
@@ -633,6 +705,11 @@
       else if (direction === 'nearest' || !currentIsPopup) { next = selectNearest(popupCenters, window.__dsTvPointerX || origin.x, window.__dsTvPointerY || origin.y) || popupItems[0]; }
       else if (direction === 'up' || direction === 'down') { const index = Math.max(0, popupItems.indexOf(current)); const nextIndex = Math.max(0, Math.min(popupItems.length - 1, index + (direction === 'down' ? 1 : -1))); next = popupItems[nextIndex]; }
       else { const candidates = popupCenters.filter((item) => item.el !== current).filter((item) => direction === 'left' ? item.c.x < origin.x - 10 : item.c.x > origin.x + 10); next = selectNearest(candidates, origin.x, origin.y) || current; }
+    }
+    else if (videoCenters.length && allVideos.includes(selected) && !isVisible(selected)) {
+      // Page Up/Down or a grid refresh can leave the old card off-screen.
+      // Recover in the same column instead of navigating from an invisible row.
+      next = selectNearest(videoCenters, window.__dsTvPreferredX || origin.x, innerHeight / 2);
     }
     else if (currentIsMenu) {
       // The brand link sits above Watch in the sidebar, level with the account row.
@@ -684,18 +761,13 @@
     else if (direction === 'up' && currentIsToolbar && !topbarItems.includes(current) && topbarItems.length) { next = login || selectNearest(topbarItems.map((el) => ({ el, c: center(el) })), origin.x, 0); }
     else if (direction === 'down' && currentIsToolbar) { next = pageStart || selectNearest(videoCenters, window.__dsTvPreferredX || origin.x, innerHeight / 2); }
     else if ((direction === 'up' || direction === 'down') && currentIsVideo) {
-      const sign = direction === 'down' ? 1 : -1;
-      const rows = [...new Set(videoCenters.map((item) => Math.round(item.r.top)))].sort((a, b) => a - b);
-      const currentTop = rect(current).top;
-      const currentRow = rows.reduce((best, row) => Math.abs(row - currentTop) < Math.abs(best - currentTop) ? row : best, rows[0]);
-      const targetRow = direction === 'down' ? rows.find((row) => row > currentRow + 30) : [...rows].reverse().find((row) => row < currentRow - 30);
-      if (targetRow !== undefined) {
-        const rowItems = videoCenters.filter((item) => Math.abs(item.r.top - targetRow) < 35);
-        next = selectNearest(rowItems, window.__dsTvPreferredX || origin.x, targetRow);
-        if (next && !fullyVisible(next)) { const nr = rect(next); const cr = rect(current); window.__dsTvPendingElement = next; window.__dsTvPreferredX = center(next).x; window.__dsTvPreferredY = origin.y; window.__dsTvPreview?.stop(); window.__dsTvSelected = null; document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected')); window.scrollBy({ top: nr.top - cr.top, left: 0, behavior: 'auto' }); return 'SCROLLED'; }
+      // No adjacent row. Up leaves the first row for the toolbar.
+      if (direction === 'up' && toolbarCenters.length) {
+        const browseCenters = toolbarCenters.filter((item) => browseToolbarItems.includes(item.el));
+        next = selectNearest(browseCenters.length ? browseCenters : toolbarCenters, origin.x, 0);
+      } else {
+        next = current;
       }
-      if (!next && direction === 'up' && toolbarCenters.length) { const browseCenters = toolbarCenters.filter((item) => browseToolbarItems.includes(item.el)); next = selectNearest(browseCenters.length ? browseCenters : toolbarCenters, window.__dsTvPreferredX || origin.x, 0); }
-      if (!next) { const rowStep = Math.max(240, Math.min(330, Math.abs((rows[1] || origin.y + 272) - rows[0]) || 272)); window.__dsTvPreferredX = origin.x; window.__dsTvPreferredY = origin.y; window.__dsTvPreview?.stop(); window.__dsTvSelected = null; document.querySelectorAll('.__ds-tv-selected').forEach((el) => el.classList.remove('__ds-tv-selected')); window.scrollBy({ top: sign * rowStep, left: 0, behavior: 'auto' }); return 'SCROLLED'; }
     } else {
       const candidates = items.filter((el) => el !== current).map((el) => ({ el, c: center(el) })).filter((item) => { const dx = item.c.x - origin.x; const dy = item.c.y - origin.y; return direction === 'left' ? dx < -10 : direction === 'right' ? dx > 10 : direction === 'up' ? dy < -10 : dy > 10; });
       const scored = candidates.map((item) => { const dx = item.c.x - origin.x; const dy = item.c.y - origin.y; const horizontal = direction === 'left' || direction === 'right'; const primary = horizontal ? Math.abs(dx) : Math.abs(dy); const secondary = horizontal ? Math.abs(dy) : Math.abs(dx); const rowPenalty = horizontal && secondary > 80 ? 2000 : 0; const colPenalty = !horizontal && secondary > 150 ? 700 : 0; return { el: item.el, c: item.c, score: primary + secondary * 4 + rowPenalty + colPenalty }; }).sort((a, b) => a.score - b.score);

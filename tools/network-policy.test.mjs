@@ -3,6 +3,26 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
+test('only Browse preconnects to the thumbnail host, once per page and without fetching media', () => {
+  const script = readFileSync(new URL('../app/src/main/assets/js/ds-tv-network.js', import.meta.url), 'utf8');
+  for (const pathname of ['/spanish/browse', '/spanish/watch', '/spanish/library', '/login']) {
+    const links = [];
+    const context = vm.createContext({
+      window: { location: { pathname }, fetch: () => assert.fail('unexpected fetch') },
+      document: {
+        createElement: tag => ({ tag }),
+        head: { appendChild: node => links.push(node) },
+      },
+      XMLHttpRequest: class { open() {} send() {} },
+    });
+    vm.runInContext(script, context);
+    vm.runInContext(script, context);
+    assert.deepEqual(links, pathname === '/spanish/browse' ? [{
+      tag: 'link', rel: 'preconnect', href: 'https://d36f3pr6g3yfev.cloudfront.net',
+    }] : []);
+  }
+});
+
 test('data stays fresh while assets can use HTTP caching', () => {
   const calls = [];
   class XHR {
@@ -66,4 +86,58 @@ test('video details prefer hosted sources over YouTube embeds', async () => {
   assert.equal(await (await fetch('/api/video?id=text')).text(), 'not json');
   const other = await (await fetch('/api/videos?id=both')).json();
   assert.deepEqual(other.video.sources.youtube, 'yt');
+});
+
+test('TV skips only disposable video snapshots during offline cache writes', () => {
+  const calls = [];
+  class IDBObjectStore {
+    constructor(name, db) { this.name = name; this.transaction = { db: { name: db } }; }
+    put(...args) { calls.push(args); return 'request'; }
+  }
+  const context = vm.createContext({
+    IDBObjectStore, window: {}, XMLHttpRequest: class { open() {} send() {} },
+  });
+  const script = readFileSync(new URL('../app/src/main/assets/js/ds-tv-network.js', import.meta.url), 'utf8');
+  vm.runInContext(script, context);
+  const other = { queryKey: ['settings'] };
+  const queries = [{ queryKey: ['videosState', 'es'] }, { queryKey: 'videoState' }, other];
+  const value = { timestamp: 123, state: { queries, mutations: [{ pending: true }] } };
+  const store = new IDBObjectStore('queries', 'react_query_offline_db');
+  assert.equal(store.put(value, 'key'), 'request');
+  const [written, key] = calls[0];
+  assert.equal(key, 'key');
+  assert.equal(written.timestamp, 123);
+  assert.deepEqual(written.state.queries, [other]);
+  assert.equal(written.state.mutations, value.state.mutations);
+  assert.equal(value.state.queries.length, 3);
+  assert.equal(calls.length, 1);
+  new IDBObjectStore('queries', 'unrelated').put(value);
+  new IDBObjectStore('mutations', 'react_query_offline_db').put(value);
+  assert.equal(calls[1][0], value);
+  assert.equal(calls[2][0], value);
+});
+
+test('only plain catalog GETs can reuse the browser HTTP cache', () => {
+  const calls = [];
+  const context = vm.createContext({
+    URL, Headers, XMLHttpRequest: class { open() {} send() {} },
+    location: { href: 'https://app.dreaming.com/spanish/browse', origin: 'https://app.dreaming.com' },
+    window: { fetch: (input, options) => { calls.push(options); } },
+  });
+  vm.runInContext(readFileSync(new URL('../app/src/main/assets/js/ds-tv-network.js', import.meta.url), 'utf8'), context);
+  const fetch = context.window.fetch;
+  const catalog = '/videos/prod/es.json';
+  fetch(catalog);
+  assert.equal(calls.at(-1), undefined);
+  fetch(catalog, { cache: 'reload' });
+  assert.equal(calls.at(-1).cache, 'reload');
+  for (const [url, options] of [
+    [catalog, { headers: { authorization: 'private' } }],
+    [new Request('https://app.dreaming.com' + catalog, { headers: { Authorization: 'private' } })],
+    [catalog, { method: 'POST' }],
+    [catalog + '?user=123'], ['/api/user'], ['/videos/prod/video.mp4'], ['/videos/prod/stream.m3u8'],
+  ]) {
+    fetch(url, options);
+    assert.equal(calls.at(-1).cache, 'no-store');
+  }
 });

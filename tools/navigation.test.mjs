@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-test('grid navigation measures each element once per key and refreshes between keys', () => {
+test('grid navigation measures each element at most once per key and refreshes between keys', () => {
   const core = readFileSync(new URL('../app/src/main/assets/js/ds-tv-core.js', import.meta.url), 'utf8');
   let shift = 0;
   const elements = Array.from({ length: 8 }, (_, index) => {
@@ -38,9 +38,11 @@ test('grid navigation measures each element once per key and refreshes between k
     for (const el of elements) { el.reads = 0; el.styles = 0; }
     context.window.__dsTvSpatialNavigate(direction);
     assert.equal(context.window.__dsTvSelected, elements[index]);
+    assert.equal(elements[index].reads, 1);
+    assert.equal(elements[index].styles, 1);
     for (const el of elements) {
-      assert.equal(el.reads, 1);
-      assert.equal(el.styles, 1);
+      assert(el.reads <= 1);
+      assert(el.styles <= 1);
     }
   }
   const before = context.window.__dsTvPointerX;

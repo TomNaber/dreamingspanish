@@ -103,7 +103,9 @@ final class DesktopHtmlInterceptor {
         Matcher module = MODULE_TAG.matcher(html);
         if (module.find()) {
             int entryStart = module.start(1);
-            html = html.substring(0, entryStart) + BOOTSTRAP_PREFIX + html.substring(entryStart);
+            String preload = "<link rel=\"modulepreload\" href=\"" + module.group(1) + "\">";
+            html = html.substring(0, module.start()) + preload + html.substring(module.start(), entryStart)
+                    + BOOTSTRAP_PREFIX + html.substring(entryStart);
         }
         String setupPath = autoplayEnabled ? SETUP_AUTOPLAY_ON : SETUP_AUTOPLAY_OFF;
         html = html.replaceFirst("<head>", "<head><script src=\"" + setupPath + "\"></script>");
@@ -153,9 +155,10 @@ final class DesktopHtmlInterceptor {
                 + "const cursor=tx.objectStore('queries').openCursor();"
                 + "cursor.onsuccess=()=>{const row=cursor.result;if(!row)return;"
                 + "const value=row.value;if(Array.isArray(value.state?.queries)){"
-                + "value.state.queries=value.state.queries.filter(query=>{"
+                + "const queries=value.state.queries.filter(query=>{"
                 + "const key=Array.isArray(query.queryKey)?query.queryKey[0]:query.queryKey;"
-                + "return key!=='videosState'&&key!=='videoState';});row.update(value);}"
+                + "return key!=='videosState'&&key!=='videoState';});"
+                + "if(queries.length!==value.state.queries.length){value.state.queries=queries;row.update(value);}}"
                 + "row.continue();};}catch(e){db.close();resolve();}};"
                 + "}catch(e){resolve();}});"
                 + "await import('" + modulePath + "');";

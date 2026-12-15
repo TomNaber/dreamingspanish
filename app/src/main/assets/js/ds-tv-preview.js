@@ -102,10 +102,12 @@
   document.addEventListener('play', event => {
     if (event.target.tagName === 'VIDEO') guard(event.target);
   }, true);
-  document.addEventListener('scroll', stop, true);
+  // A row jump posts its scroll event after the new card has received focus.
+  document.addEventListener('scroll', () => { if (active || mouseMode) stop(); }, true);
   document.addEventListener('visibilitychange', stop);
   window.addEventListener('pagehide', stop);
   document.querySelectorAll('video').forEach(video => guard(video));
+  let selectionFrame;
   new MutationObserver(records => {
     if (card && (!card.isConnected || page !== location.href)) stop();
     for (const record of records) {
@@ -123,6 +125,15 @@
         if (node.matches('video')) guard(node, true);
         else node.querySelectorAll('video').forEach(video => guard(video, true));
       }
+    }
+    if (window.__dsTvWaitingForCards && !selectionFrame && !cache && !mouseMode &&
+        location.pathname === '/spanish/browse') {
+      selectionFrame = requestAnimationFrame(() => {
+        selectionFrame = null;
+        if (!window.__dsTvWaitingForCards || mouseMode || location.pathname !== '/spanish/browse' ||
+            window.__dsTvOpenPopup() || !cards().length) return;
+        window.__dsTvSpatialNavigate('first');
+      });
     }
   }).observe(document.body, { childList: true, subtree: true, attributeFilter: ['href', 'data-video-id'] });
 

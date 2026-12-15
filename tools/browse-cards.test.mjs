@@ -7,7 +7,7 @@ const core = readFileSync(new URL('../app/src/main/assets/js/ds-tv-core.js', imp
 
 // November 2026: the browse wrapper contains a data-video-id card whose
 // title link is nested under content/header, alongside a separate options button.
-function fixture(legacy = false) {
+function fixture(legacy = false, count = 8) {
   const clicks = [];
   const menuItem = {
     matches: (selector) => !selector.includes('.ds-browse-videos__video'), closest: () => null, textContent: 'Watch',
@@ -15,7 +15,7 @@ function fixture(legacy = false) {
     classList: { add() {}, remove() {} }, focus() {},
   };
   const menu = { querySelectorAll: () => [menuItem] };
-  const cards = Array.from({ length: 8 }, (_, index) => {
+  const cards = Array.from({ length: count }, (_, index) => {
     const rect = () => {
       const left = 250 + (index % 4) * 250;
       const top = 200 + Math.floor(index / 4) * 250;
@@ -105,4 +105,30 @@ test('horizontal movement measures only the selected card and its neighbor', () 
   document.elementFromPoint = () => cards[6];
   window.__dsTvSpatialNavigate('right');
   assert.equal(window.__dsTvSelected, cards[2], 'a different row must fall back to spatial navigation');
+});
+
+test('rapid vertical keys preserve the column and never depend on a delayed refocus', () => {
+  const { window, cards } = fixture(false, 40);
+  let scroll = 0;
+  window.scrollBy = ({ top, behavior }) => {
+    assert.equal(behavior, 'instant');
+    scroll = Math.max(0, scroll + top);
+  };
+  for (const card of cards) {
+    const rect = card.getBoundingClientRect;
+    card.getBoundingClientRect = () => {
+      const r = rect();
+      return { ...r, top: r.top - scroll, bottom: r.bottom - scroll };
+    };
+  }
+  window.__dsTvSelected = cards[2];
+  for (const direction of ['down', 'up']) {
+    for (let i = 1; i <= 8; i++) {
+      const row = direction === 'down' ? i : 8 - i;
+      assert.notEqual(window.__dsTvSpatialNavigate(direction), 'SCROLLED');
+      assert.equal(window.__dsTvSelected, cards[row * 4 + 2]);
+      assert.equal(window.__dsTvPendingElement, undefined);
+    }
+  }
+  assert.equal(scroll, 0);
 });

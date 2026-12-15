@@ -8,7 +8,13 @@ public final class AutoFullscreenRequestTest {
         int first = request.generation();
         request.onNavigation("https://app.dreaming.com/spanish/watch?id=first#player");
         require(request.isCurrent(first), "Navigation to the selected video preserves its request");
-        for (int i = 0; i < 50; i++) require(request.nextAttempt(), "Allow readiness checks for 7.5 seconds");
+        int wait = 0;
+        for (int i = 0; i < 50; i++) {
+            require(request.nextAttempt(), "Allow bounded readiness checks");
+            if (i == 0) require(request.retryDelayMs() == 150, "Fast initial readiness checks");
+            wait += request.retryDelayMs();
+        }
+        require(wait >= 15000 && wait < 20000, "Allow for slow buffering on TV");
         require(!request.nextAttempt(), "Stop after the readiness retry budget");
         request.cancel();
         require(!request.isCurrent(first), "Cancelled callbacks cannot reactivate fullscreen");

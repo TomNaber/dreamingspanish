@@ -1,5 +1,17 @@
 # Changelog
 
+## R2
+
+R2 fixes a blank screen on startup and makes Browse quicker to navigate with a TV remote.
+
+- **Reopen the app reliably.** Startup scripts now load even when the website's service worker handles requests.
+- **Keep your Browse settings.** The TV remembers your last sort and filters across launches. Search text and video links stay out of the saved settings. Reset session restores the defaults.
+- **Scroll through videos.** The D-pad keeps focus in the same column as you move between rows. Nearby cards glide into place while WebView can defer layout for distant rows.
+- **See thumbnails sooner.** On repeat launches, the app checks the first two rows against the previous list and starts loading matching thumbnails while the grid takes shape. The app adds no video prefetching or video cache.
+- **Return to Browse faster.** Back can reuse the loaded Browse page after a video or a visit to Series, Library or Progress.
+
+To update from R1, install `Dreaming-Spanish-TV-R2.apk` over the existing app. The APK uses the same debug signing certificate as R1, so you can keep your login and settings.
+
 ## R1
 
 Our first Android TV release builds on [Dreaming Spanish v1.0.6](https://github.com/bodiug/dreamingspanish/tree/d16ddf6ad475e66b447ff66e1dbe0a857d57f0d5). It adds the following improvements for TV remotes.

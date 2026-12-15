@@ -24,3 +24,5 @@ test('automatic fullscreen retries are bounded, cancellable and scoped to the se
   () => runTest('AutoFullscreenRequest'));
 test('refresh rate matching only uses compatible seamless alternatives',
   () => runTest('PlaybackRefreshRate'));
+test('Browse preferences preserve only sort and filter fields on the exact browse route',
+  () => runTest('BrowsePage'));

@@ -22,7 +22,8 @@ class TvWebScripts {
 
     TvWebScripts(Context context) {
         this.assetManager = context.getApplicationContext().getAssets();
-        networkPolicyScript = readAsset("js/ds-tv-network.js") + "\n" + readAsset("js/ds-tv-pointer.js");
+        networkPolicyScript = readAsset("js/ds-tv-network.js") + "\n" + readAsset("js/ds-tv-pointer.js")
+                + "\n" + readAsset("js/ds-tv-thumbnails.js");
     }
 
     String networkPolicyScript() {
@@ -32,7 +33,7 @@ class TvWebScripts {
     String coreScript() {
         if (coreScript == null) {
             coreScript = readAsset("js/ds-tv-playback-state.js") + "\n" + readAsset("js/ds-tv-overlay.js")
-                    + "\n" + readAsset(CORE_ASSET) + "\n" + readAsset("js/ds-tv-preview.js");
+                    + "\n" + readAsset("js/ds-tv-scroll.js") + "\n" + readAsset(CORE_ASSET) + "\n" + readAsset("js/ds-tv-preview.js");
         }
         return coreScript;
     }

@@ -125,3 +125,39 @@ test('the TV supplies desktop hover without changing unrelated media queries', (
   assert.equal(window.matchMedia('(max-width: 500px)').media, '(max-width: 500px)');
   assert(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 });
+
+test('the scroll event from a D-pad row jump keeps the new preview timer', () => {
+  const { a, preview, wait, handlers } = fixture();
+  preview.focus(a);
+  handlers.scroll();
+  wait();
+  assert.equal(a.video.plays, 1);
+});
+
+test('late Browse cards trigger one initial selection unless the user has moved', () => {
+  let mutate, frame;
+  const calls = [];
+  const card = { nodeType: 1, isConnected: true, matches: s => s.includes('.card'), querySelectorAll: () => [] };
+  const window = {
+    __dsTvBrowseCards: { selector: '.card', all: () => [card] },
+    __dsTvOpenPopup: () => false,
+    __dsTvSpatialNavigate: direction => calls.push(direction),
+    addEventListener() {},
+  };
+  vm.runInNewContext(script, {
+    window, location: { pathname: '/spanish/browse' },
+    document: { addEventListener() {}, querySelectorAll: () => [] },
+    MutationObserver: class { constructor(fn) { mutate = fn; } observe() {} },
+    requestAnimationFrame(fn) { frame = fn; return 1; },
+  });
+  const insert = () => mutate([{ addedNodes: [card], removedNodes: [] }]);
+  window.__dsTvWaitingForCards = true;
+  insert();
+  window.__dsTvWaitingForCards = false;
+  frame();
+  assert.deepEqual(calls, []);
+  window.__dsTvWaitingForCards = true;
+  insert();
+  frame();
+  assert.deepEqual(calls, ['first']);
+});
