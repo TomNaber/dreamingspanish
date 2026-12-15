@@ -44,7 +44,7 @@ function gridAt(scrollY = 0, supported = true, motion = false, size = 20) {
   const cards = Array.from({ length: size }, (_, i) => ({
     top: (Math.floor(i / 4) - 1) * 260,
     closest: selector => selector === '.ds-browse-page__videos' ? grid : null,
-    parentElement: { animate, isConnected: true, inGrid: true, style: { translate: '' } },
+    parentElement: { animate, isConnected: true, inGrid: true, style: { translate: '', willChange: '' } },
   }));
   vm.runInContext(script, context);
   return {
@@ -106,7 +106,66 @@ test('starting in the middle keeps rows above and below ready for a reversal', (
   assert.deepEqual(g.scrolls, []);
 });
 
-test('repeated D-pad moves shift cards and header together, then scroll once', () => {
+test('a pause before reversing direction retains the grid and releases animation layers', () => {
+  for (const sign of [-1, 1]) {
+    const g = gridAt(5000, true, true, 96);
+    for (let step = 1; step <= 4; step++) {
+      for (const [i, card] of g.cards.entries()) card.top = (Math.floor(i / 4) - 11 - sign * (step - 1)) * 260;
+      g.move(sign * 260, false, 48 + sign * step * 4);
+    }
+    g.paint();
+    const first = g.animations[0];
+    assert.equal(first.element.style.willChange, 'transform');
+    first.onfinish();
+    g.defer(); // A sideways press shouldn't cause a rebuild either.
+    [...g.timers.values()][0]();
+    assert.equal(first.element.style.willChange, '');
+    assert.deepEqual(g.scrolls, []);
+    assert.equal(first.element.style.translate, '0 ' + (-sign * 1040) + 'px');
+    for (let step = 3; step >= 0; step--) {
+      g.move(-sign * 260, false, 48 + sign * step * 4);
+    }
+    assert.deepEqual(g.scrolls, []);
+    assert.equal(first.element.style.translate, '');
+  }
+});
+
+test('each visible row gets one animation with the same timing in both directions', () => {
+  const timings = [];
+  for (const sign of [-1, 1]) {
+    const g = gridAt(5000, true, true, 40);
+    const rows = [];
+    for (const [i, card] of g.cards.entries()) {
+      card.top -= 520;
+      const row = rows[Math.floor(i / 4)] ??= {
+        ...card.parentElement, matches: selector => selector === '.ds-browse-page__videos > div > div > div',
+      };
+      card.parentElement.parentElement = row;
+    }
+    g.move(sign * 260, false, 16 + sign * 4);
+    g.paint();
+    const targets = g.animations.map(a => a.element);
+    assert.equal(targets.length, 4);
+    assert.equal(new Set(targets).size, 4);
+    assert.ok(targets.every(el => rows.includes(el)));
+    assert.equal(g.animations[0].options.fill, 'backwards');
+    timings.push({ ...g.animations[0].options });
+    g.events.wheel();
+    assert.deepEqual(g.scrolls, [sign * 260]);
+    assert.ok(rows.every(row => row.style.translate === ''));
+  }
+  assert.deepEqual(timings[0], timings[1]);
+});
+
+test('returning near the top requests a missing first row but skips a fully loaded start', () => {
+  for (const [index, expected] of [[4, [-260]], [8, []]]) {
+    const g = gridAt(780, true, false, 96);
+    g.move(-260, false, index);
+    assert.deepEqual(g.scrolls, expected);
+  }
+});
+
+test('near the loaded edge, repeated D-pad moves shift cards and header together, then scroll once', () => {
   const g = gridAt();
   for (let i = 0; i < 8; i++) g.move(260);
   assert.deepEqual(g.scrolls, []);

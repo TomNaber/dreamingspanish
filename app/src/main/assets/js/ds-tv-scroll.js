@@ -1,6 +1,6 @@
 (() => {
   if (window.__dsTvScroll) return;
-  let page, url, start, limit, offset, timer;
+  let page, url, start, limit, offset, timer, nearEdge;
   const originals = new Map();
   let motion;
 
@@ -41,7 +41,9 @@
         { transform: 'translate3d(0,' + shift + 'px,0)' },
         { transform: 'translate3d(0,0,0)' },
       ];
-      const timing = { duration, easing: 'cubic-bezier(.27,.1,.25,1)' };
+      // The frame timestamp can precede started. Hold the starting position
+      // until the animation clock catches up instead of flashing the end.
+      const timing = { duration, fill: 'backwards', easing: 'cubic-bezier(.27,.1,.25,1)' };
       for (const el of elements) {
         if (!el.isConnected) continue;
         if (originals.has(el)) el.style.willChange = 'transform';
@@ -56,29 +58,36 @@
 
   // The website virtualizes the grid. Scrolling the document on every key
   // rebuilds dozens of rows, even when the next cards are already rendered.
-  // Shift only the cards and the header, then commit one real scroll at rest.
+  // Commit before a click, page change or reaching the end of the loaded rows.
+  function sameView() {
+    return page.isConnected && location.href === url &&
+      Math.abs(window.scrollY - start) < innerHeight / 4;
+  }
+
   function flush() {
     stopMotion();
     if (!page) return;
     clearTimeout(timer);
     // Row measurement and scroll anchoring can adjust scrollY by a few
     // pixels as thumbnails load. Apply the shift relative to that position.
-    const sameView = page.isConnected && location.href === url &&
-      Math.abs(window.scrollY - start) < innerHeight / 4;
+    const commit = sameView();
     for (const [el, original] of originals) Object.assign(el.style, original);
     originals.clear();
-    if (sameView && Math.abs(offset) >= 0.5) {
+    if (commit && Math.abs(offset) >= 0.5) {
       window.scrollBy({ top: offset, behavior: 'instant' });
     }
     page = null;
   }
 
-  // Horizontal movement also counts as activity. A real scroll in the middle
-  // of a run of Left/Right presses would block the following keys.
+  // A pause often means the viewer is about to reverse direction. Let go of
+  // the animation layers but keep the loaded rows unless we need more soon.
   function defer() {
     if (!page) return;
     clearTimeout(timer);
-    timer = setTimeout(flush, 650);
+    timer = setTimeout(() => {
+      if (nearEdge || !sameView()) return flush();
+      for (const [el, original] of originals) el.style.willChange = original.willChange;
+    }, 650);
   }
 
   function remember(el) {
@@ -95,7 +104,7 @@
       window.scrollBy({ top: delta, behavior: 'instant' });
       return;
     }
-    if (page && (page !== host || location.href !== url || Math.abs(window.scrollY - start) >= innerHeight / 4)) flush();
+    if (page && (page !== host || !sameView())) flush();
     if (!page) {
       page = host;
       start = window.scrollY;
@@ -105,30 +114,40 @@
     }
     const previous = offset;
     offset = Math.max(-start, Math.min(limit - start, offset + delta));
-    // Leave two rows of lead time in the four-column grid, except when
-    // we're already within a screen of the beginning or end of the document.
+    // Count complete steps in either direction. A virtualized grid may
+    // still be missing its first row even within a screen of the top.
     const index = cards.indexOf(item);
-    const remaining = delta > 0 ? cards.length - 1 - index : index;
+    const row = Math.floor(index / 4);
+    const remaining = delta > 0 ? Math.ceil(cards.length / 4) - 1 - row : row;
     const position = start + offset;
     const room = delta > 0 ? limit - position : position;
     const distance = offset - previous;
-    if (remaining < 8 && room > innerHeight) return flush();
+    // Returning toward the starting row never needs a new batch.
+    nearEdge = offset * delta > 0 && remaining < 5 && room > (remaining + 0.5) * Math.abs(delta);
+    if (nearEdge && remaining < 2) return flush();
     // Bound the lag to one row, even during a very fast key repeat.
     carry = Math.max(-Math.abs(delta), Math.min(Math.abs(delta), carry));
     // Include enough rows on both sides for an immediate reversal. The site
     // can mount over 90 cards, but only three rows fit on the TV.
-    const row = index - index % 4;
-    const nearby = cards.slice(Math.max(0, row - 12), row + 16);
+    const nearby = cards.slice(Math.max(0, row - 3) * 4, (row + 4) * 4);
+    // Move each four-column row as one layer. Other layouts can still
+    // move individual cells without translating the entire list.
+    const wrappers = new Map();
+    for (const card of nearby) {
+      const cell = card.parentElement;
+      if (!cell || !grid.contains(cell)) continue;
+      const parent = cell.parentElement;
+      const wrapper = parent?.matches('.ds-browse-page__videos > div > div > div') ? parent : cell;
+      if (!wrappers.has(wrapper)) wrappers.set(wrapper, card);
+    }
     const elements = [];
     if (distance && host.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       // Only animate cards that pass through the viewport on this step.
       const top = Math.min(-carry, distance);
       const bottom = innerHeight + Math.max(-carry, distance);
-      for (const card of nearby) {
+      for (const [wrapper, card] of wrappers) {
         const r = rect(card);
-        if (r.bottom > top && r.top < bottom && grid.contains(card.parentElement)) {
-          elements.push(card.parentElement);
-        }
+        if (r.bottom > top && r.top < bottom) elements.push(wrapper);
       }
       if (Math.min(position, start + previous) < innerHeight) {
         for (const el of host.children) if (el !== grid) elements.push(el);
@@ -139,22 +158,22 @@
       return animate(elements, distance, carry);
     }
     // Changing an inherited CSS variable forces style calculation throughout
-    // the whole grid. Only move the wrappers, leaving the measured rows alone.
+    // the whole grid. Move only the header and nearby wrappers.
     for (const el of page.children) {
       if (el !== grid) remember(el);
     }
-    // Keep previously encountered cells moving until flush so cards at
+    // Keep previously encountered rows moving until flush so cards at
     // their original viewport position cannot reappear during a long run.
-    for (const card of nearby) {
-      const cell = card.parentElement;
-      if (cell && grid.contains(cell)) remember(cell);
-    }
+    for (const wrapper of wrappers.keys()) remember(wrapper);
     for (const el of originals.keys()) el.style.translate = '0 ' + (-offset) + 'px';
     defer();
     return animate(elements, distance, carry);
   }
 
   document.addEventListener('visibilitychange', flush);
+  document.addEventListener('wheel', flush, { passive: true });
+  window.addEventListener('popstate', flush);
+  window.addEventListener('scroll', () => { if (page && !sameView()) flush(); });
   window.addEventListener('pagehide', flush);
   window.__dsTvScroll = { move, defer, flush, stopMotion };
 })();

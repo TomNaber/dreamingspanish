@@ -199,7 +199,7 @@ The CSS and JavaScript injected into Dreaming Spanish pages after load — to ad
 
 - `ds-tv-core.js`: layout CSS, the shared player-controls overlay, and D-pad spatial navigation.
 - On the four-column Browse grid, `ds-tv-core.js` keeps the first ten rows ready and lets WebView defer layout inside distant cards. Both visible and deferred cards reserve 275 px for the thumbnail, four title lines and badges. The row gap accounts for the difference from the site's 240 px placeholder so replacing offscreen rows keeps the selected card in place.
-- `ds-tv-scroll.js` shifts nearby cards and keeps previously shifted cards moving until the gesture ends. Only cards crossing the viewport and the Browse header animate. Repeated D-pad presses continue from the current visual position. WebView’s reduced-motion preference disables the glide. The script updates the document scroll position after a pause, before a click or page scroll, or when more rows are needed.
+- `ds-tv-scroll.js` moves the Browse header and nearby rows together. Each visible row shares one animation across its cards. Repeated presses continue from the current visual position, and WebView’s reduced-motion preference disables the glide. After a pause, the app releases animation layers and keeps the loaded rows in place for a quick reversal. It updates the document scroll position near the edge of the loaded rows, before a click or page scroll, or when leaving the page.
 - `ds-tv-playback-state.js`: tracks playback per page and player so only a video that has played can trigger automatic fullscreen exit.
 - `ds-tv-focus.js`: focus styling and initial tab order.
 - `ds-tv-autoplay.js`: the website autoplay toggle.
